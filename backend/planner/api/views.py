@@ -6,13 +6,20 @@ These views only parse requests and map structured ``PlanError``s to
 JSON responses — never stack traces (task 058).
 """
 
+import logging
+import uuid
+
+from django.core.exceptions import RequestDataTooBig
 from rest_framework import status
 from rest_framework.decorators import api_view
+from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
 from planner.http_utils import Deadline
 from planner.routing.geocoding import GeocodingError, geocode
 from planner.services.planning import PlanError, plan_trip
+
+logger = logging.getLogger(__name__)
 
 # F08: the standalone geocode endpoint gets its own bounded budget.
 GEOCODE_BUDGET_SECONDS = 20.0
@@ -73,12 +80,43 @@ def plan(request):
         result = plan_trip(request.data)
     except PlanError as exc:
         return Response(exc.to_dict(), status=exc.http_status)
+    except RequestDataTooBig:
+        # F15: body over DATA_UPLOAD_MAX_MEMORY_SIZE (1 MiB, kept).
+        # Raised while DRF reads request.data, before any planning.
+        return Response(
+            {
+                'error': {
+                    'code': 'request_too_large',
+                    'message': 'Request body exceeds the 1 MiB limit.',
+                }
+            },
+            status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        )
+    except APIException as exc:
+        # F15: preserve DRF's own status codes (malformed JSON -> 400
+        # ParseError, unsupported media type -> 415, ...) instead of
+        # collapsing client errors into 500. Only DRF's generic detail
+        # is echoed — never the request payload.
+        return Response(
+            {
+                'error': {
+                    'code': exc.default_code,
+                    'message': str(exc.detail),
+                }
+            },
+            status=exc.status_code,
+        )
     except Exception:  # last-resort guard: structured error, no traceback
+        request_id = uuid.uuid4().hex
+        logger.exception(
+            'Unexpected error while planning trip (request_id=%s)', request_id
+        )
         return Response(
             {
                 'error': {
                     'code': 'internal_error',
                     'message': 'Unexpected server error while planning the trip.',
+                    'request_id': request_id,
                 }
             },
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
