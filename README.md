@@ -162,8 +162,10 @@ Frontend (build-time; `frontend/.env` locally, Render env in prod):
 
 ### Optional: enable OpenRouteService (task 022 — owner action)
 
-1. Sign up free at https://openrouteservice.org/ (no payment needed).
-2. Create an API key in the ORS dashboard.
+1. Sign up free at https://account.heigit.org/signup (no payment needed).
+2. Create an API key in the HeiGIT dashboard (API Key page). Note: the
+   API itself now lives at https://api.heigit.org/openrouteservice
+   (the old api.openrouteservice.org host was shut down 2026-11-24).
 3. Put it in the project `.env` file as `ROUTING_API_KEY=<your key>`.
    Never paste the key in chat, commits, or screenshots; `.env` is
    gitignored. (On Render, set it in the backend service's

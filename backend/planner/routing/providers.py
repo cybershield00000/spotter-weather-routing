@@ -20,7 +20,7 @@ from planner.http_utils import request_with_retries
 from planner.routing.models import Route, dedupe_routes, geojson_to_latlon, meters_to_miles
 
 OSRM_BASE_URL = os.environ.get('OSRM_BASE_URL', 'https://router.project-osrm.org')
-ORS_BASE_URL = os.environ.get('ORS_BASE_URL', 'https://api.openrouteservice.org')
+ORS_BASE_URL = os.environ.get('ORS_BASE_URL', 'https://api.heigit.org/openrouteservice')
 USER_AGENT = 'RouteShield/0.1 (Spotter assessment; contact: project owner)'
 REQUEST_TIMEOUT = 20
 
