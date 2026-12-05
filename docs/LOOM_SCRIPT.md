@@ -3,8 +3,9 @@
 Recording is done by the project owner in their own voice; this
 script is the guide. Target ~8 minutes. Speak naturally — the
 sentences below are prompts, not a teleprompter. Record at 1080p,
-browser at 100% zoom, notifications off. Wake the hosted backend
-~2 minutes before recording (free-tier cold start).
+browser at 100% zoom, notifications off. Open the hosted app a
+couple of minutes before recording so the first request after idle
+is not part of the take. Status: script ready, recording pending.
 
 Suggested title: "RouteShield — Weather-Aware Truck Routing
 (Spotter Full Stack Assessment)".
@@ -42,11 +43,32 @@ While it loads:
 
 Show: route cards appearing; point at the Recommended badge.
 
-> "We got two real routes back — the routing provider's
-> alternatives are best-effort, and the app says so instead of
-> inventing a third route. Notice the recommended route is the
-> longer one here, because its weather risk is lower. That is the
-> whole point of the app."
+**Narrate the actual result — pick the branch that matches what
+is on screen (read the real numbers aloud; do not assume them):**
+
+- State the actual route count first: "We got [N] real route(s)
+  back." If fewer than three: "The routing provider's alternatives
+  are best-effort — the app shows the actual count and warns
+  instead of inventing routes."
+- State coverage: "Arrival-time weather coverage is [X]% ([known]
+  of [total] checkpoints)." If incomplete: "Routes with missing
+  weather are marked Unknown and are not eligible — missing data
+  is never treated as safe."
+- Name the first ranking field that differs between the winner
+  and the runner-up (the app's "Why this recommendation?" panel
+  computes it): e.g. "All eligible routes tie on Severe miles,
+  High miles and average risk, so the tie-break is shortest travel
+  time — Route A wins at [duration] versus [duration]." Or, when
+  risk decides: "Route [X] wins on fewest Severe miles ([value]
+  versus [value]) — the official order checks Severe miles first,
+  then High miles, then average risk, then travel time."
+- If only one route exists: "Only one route came back for this
+  input, so there is no alternative-route comparison to make here;
+  the app says so explicitly."
+- Point at the winning card's provider/profile line: "Each card
+  labels its provider and vehicle profile — [truck (driving-hgv) /
+  car] — and car-profile routes carry a disclosure that truck
+  restrictions were not verified for them."
 
 ## 02:30–04:00 — Weather and route analysis
 
@@ -60,10 +82,13 @@ Show: route cards appearing; point at the Recommended badge.
 > "This is the weather heatmap along the trip corridors, and the
 > 0-to-48-hour slider. All 49 hourly frames were loaded with the
 > plan, so dragging the slider is instant and makes no new API
-> calls. Important detail: the slider is for exploring weather —
-> the recommendation is based on arrival-time weather and does not
-> change when I drag. The heatmap blends between checkpoints, so
-> it's an estimate along the corridors, and the UI says that."
+> calls. Important detail: the slider shows the forecast for the
+> displayed hour — coverage for that hour is reported separately —
+> while the recommendation is based on arrival-time (ETA) weather
+> at each checkpoint and does not change when I drag. Unknown
+> points show as gray markers with a question mark, not as Low.
+> The heatmap blends between checkpoints, so it's an estimate
+> along the corridors, and the UI says that."
 
 Show: slider drag, metric switch (risk → wind), legend.
 
@@ -115,7 +140,7 @@ Show: repo tree (GitHub or editor), `docs/ARCHITECTURE.md` flow.
 
 Show: terminal test run (or CI green check), `docs/E2E_EVIDENCE.md`.
 
-> "The backend has 267 pytest tests: every official threshold
+> "The backend has 268 pytest tests: every official threshold
 > boundary, checkpoint sampling, timezone and DST handling,
 > ranking tie-breaks, provider failures like timeouts and rate
 > limits, plus regressions from two independent audits. Ruff,

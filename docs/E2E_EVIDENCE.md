@@ -212,6 +212,43 @@ alternatives; it does not guarantee three routes for every pair —
 long trips still return 1–2 routes with honest warnings (ORS
 alternatives cap ~100 km, D15).
 
+## Route-count evidence (final polish, 2026-12-05)
+
+Candidate counts before/after deduplication, measured locally
+against the live OSRM demo (no ORS key locally — the key exists
+only as a Vercel Production env var; ORS counts below are the
+dated live observations from the independent reviews). Script:
+`OSRMProvider` raw JSON vs `parse_response` (dedupe) vs module
+`get_routes`, `alternatives` as noted.
+
+| Trip | OSRM raw candidates | After dedupe | Final (OSRM path) |
+|---|---:|---:|---:|
+| Dallas → Fort Worth (short) | 2 | 2 | 2 |
+| Dallas → Houston (long) | 1 | 1 | 1 |
+| Dallas → Denver (long) | 2 | 2 | 2 |
+| Los Angeles → San Francisco | 2 (alternatives=3) | 2 | — |
+
+- Dedupe removed **none** of the raw candidates in these runs:
+  the provider's candidate count, not dedupe, is the limiting
+  factor. The OSRM demo rejects `alternatives > 3` (HTTP 400);
+  `alternatives=3` returned the same counts as `alternatives=2`
+  here. The app now requests one buffer candidate
+  (`alternatives=3`, capped at 3 after dedupe) so a merged
+  near-duplicate can still leave the requested count when the
+  provider does return an extra.
+- ORS path (live, from the 2026-12-05 independent reviews):
+  Dallas → Fort Worth returned 2 ORS HGV routes + 1 disclosed
+  OSRM car route = **3**; Dallas → Houston returned **1** ORS
+  truck route (238.92 mi, coverage 6/6 at 50 mi interval) with an
+  explicit fewer-than-three warning. ORS alternatives are capped
+  at ~100 km route distance (D15), so long trips cannot use them.
+- Classification: the three-route requirement is **partially
+  met** — met when providers genuinely return three distinct
+  alternatives (short trips), not met for long trips where they
+  return 1–2. The ORS key enables the truck profile; it does not
+  guarantee three alternatives. Routes are never fabricated or
+  duplicated to fill the count.
+
 ## Honest limits observed
 
 - OSRM demo alternatives are best-effort (1–2 routes here).

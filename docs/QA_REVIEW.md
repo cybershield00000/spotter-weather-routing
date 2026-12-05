@@ -46,7 +46,7 @@ findings were fixed before commit; Medium items fixed or documented.
 > follow selection changes (T3). Those are fixed as T1–T3
 > (decision D23) with regression tests that fail on `303b72b`
 > (`backend/tests/test_followup_303b72b.py`,
-> `frontend/tests/route-map.test.tsx`). Current totals: **267
+> `frontend/tests/route-map.test.tsx`). Current totals: **268
 > backend pytest tests**, frontend node scripts + 8 vitest
 > component tests, Ruff/oxlint clean, production build green.
 > Still not claimed: real-phone verification, real-browser

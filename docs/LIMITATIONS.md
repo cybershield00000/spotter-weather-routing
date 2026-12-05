@@ -12,14 +12,20 @@ reports, or driver judgment.
   and it is a fair-use demo server, not production infrastructure.
   With a free OpenRouteService key in `.env` (task 022, owner
   action), routing switches to the `driving-hgv` truck profile.
-- **Alternatives are provider-dependent.** Live checks returned 1
-  route (Dallas→Houston) and 2 routes (LA→SF, Dallas→Denver)
-  instead of 3; with the ORS key, long trips return 1 truck route
-  + OSRM supplementation because ORS caps alternatives at ~100 km
-  route distance (D15). Each route labels its provider and vehicle
-  profile; car-profile routes are not verified for truck
-  restrictions (D20). Shortfalls are always warned in the
-  response; routes are never fabricated to reach 3.
+- **Alternatives are provider-dependent (three-route target
+  partially met).** Candidate-count evidence
+  (`docs/E2E_EVIDENCE.md`, "Route-count evidence (final polish)"):
+  OSRM returns 1–2 raw candidates for the representative trips
+  (dedupe removed none of them); the demo rejects
+  `alternatives > 3`. With the ORS key, short trips can reach 3
+  (live Dallas→Fort Worth: 2 ORS HGV + 1 disclosed OSRM car), but
+  long trips return 1 truck route + OSRM supplementation because
+  ORS caps alternatives at ~100 km route distance (D15), and the
+  supplement often matches the same corridor. Each route labels
+  its provider and vehicle profile; car-profile routes are not
+  verified for truck restrictions (D20). Shortfalls are always
+  warned in the response; routes are never fabricated to reach 3,
+  and the ORS key does not guarantee three alternatives.
 - **Load weight is cargo weight**, used only by the risk rules. It
   is not the vehicle's gross weight and is never sent to the
   routing provider as a vehicle constraint. Truck dimensions
@@ -32,6 +38,12 @@ reports, or driver judgment.
 - Cumulative distance is haversine along the returned polyline;
   the provider's road-network total is authoritative and can differ
   slightly (checkpoint distances are scaled to the provider total).
+- **Dedupe geometry bound is projected, not geodesic.** Route
+  deduplication densifies the original polylines (≤0.1 mi spacing)
+  and compares them in a local tangent-plane projection with an
+  explicit error bound (0.45 mi sample tolerance + 0.05 mi
+  half-spacing = 0.5 mi) *in projected coordinates*. That is not a
+  global geodesic guarantee on Earth's surface (D23).
 
 ## Weather and risk
 

@@ -193,7 +193,7 @@ Loom recording (096/100), assessor repo access, submission (100).
 No real-phone test has been run.
 
 Current status after T1–T3 (third review of `303b72b`, D23):
-**267 backend pytest tests passing**, ruff clean; frontend
+**268 backend pytest tests passing**, ruff clean; frontend
 oxlint clean, node test scripts + 8 vitest component tests
 passing (`npm test`, in CI), production build green. T1: total
 cancellation covers headers + compressed bodies (watchdog socket
@@ -219,3 +219,8 @@ across serverless instances; no real-phone test.
 - 2026-12-05: Audit fixes F01–F16 (Batches A–C: decision correctness, routing/provider reliability, UI/API/docs; 229 backend tests + frontend node tests)
 - 2026-12-05: Re-audit fixes R1–R6 (complete dedupe, per-attempt rate gate, total transport deadline, search states + component tests, weather normalization, docs; 251 backend tests + frontend node/vitest tests)
 - 2026-12-05: Third-review fixes T1–T3 (watchdog total cancellation incl. headers/compressed bodies, original-geometry dedupe, Leaflet bringToFront selection ordering, docs D23; 267 backend tests + frontend node/vitest tests)
+- 2026-12-05: Final polish (employer-eye review of `ed8fb6c`): Route A/B/C labels + differentiating-criterion explanation, OSRM buffer candidate, observable waiting text, comparison summary/CSS, verified shorter README, INTERVIEW/LOOM/DELIVERY alignment; 268 backend tests + 42 node checks + 8 vitest tests
+
+Durations per session were not recorded; the total against the
+16-hour budget is therefore **unknown**, not estimated here.
+Sessions are listed by date only — no fabricated precision.

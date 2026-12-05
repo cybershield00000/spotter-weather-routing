@@ -32,8 +32,12 @@ credit card**, and one deployment serves everything from this repo:
    - `DJANGO_ALLOWED_HOSTS` = `.vercel.app`
    - `CSRF_TRUSTED_ORIGINS` = `https://*.vercel.app`
    - `ROUTING_API_KEY` (optional) — your free OpenRouteService key
-     for truck-profile routes and reliable 3 alternatives. Without
-     it the app runs on the OSRM demo fallback (car profile, 1–2
+     enables the truck (driving-hgv) profile. It does **not**
+     guarantee three alternatives: ORS caps alternative routes at
+     ~100 km route distance, so long trips return one truck route
+     supplemented by OSRM options, and the actual count varies by
+     trip (shortfalls are warned in the response). Without it the
+     app runs on the OSRM demo fallback (car profile, 1–2
      alternatives, honestly warned). Never commit the key.
 5. Click **Deploy**. First build installs Python deps from the
    repo-root `requirements.txt` (a full copy of
@@ -72,8 +76,9 @@ credit card**, and one deployment serves everything from this repo:
   many checkpoints are capped by `MAX_CHECKPOINTS_PER_ROUTE`
   (default 500).
 - **Cold starts:** the first request after idle can take a few
-  seconds while the Python function spins up. The frontend already
-  shows a "waking up" state with health retries.
+  seconds while the Python function spins up. The frontend shows
+  observable connecting/elapsed-time states with health retries
+  (it does not claim a cause for the delay).
 - **No background jobs / cron** — none are used by this app.
 - **Static admin assets** are not served on Vercel (no
   collectstatic step); the JSON API and the React app don't need

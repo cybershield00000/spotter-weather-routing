@@ -12,8 +12,8 @@ Report date: 2026-12-05. Status values: Verified / Pending / Blocked.
 | Hosted Backend | Verified (live) | Same Vercel deployment — Django serverless function, same origin (task 087 done 2026-12-05) |
 | Health Check | Verified (hosted) | `GET https://spotter-weather-routing-rho.vercel.app/api/v1/health/` → `{"status":"ok"}` verified live 2026-12-05 (also verified locally under gunicorn) |
 | Loom Video | Pending (owner action) | Script ready (`docs/LOOM_SCRIPT.md`); owner records in their own voice (task 096) |
-| Final Commit SHA | Verified | See `git log` on GitHub for the current tip SHA (deployment + ORS fixes after `69df2f4`: `bd6f7c3`, `7e5cee5`, `fa863b6`, `c807c64`, `a330a5e`, plus docs/fix commits) |
-| Automated Tests | Verified | Backend 267 pytest passed, Ruff clean; frontend oxlint clean, node test scripts + 8 vitest component tests pass (`npm test`), `tsc` + Vite production build passes; GitHub Actions CI green on main (latest runs verified 2026-12-05) |
+| Final Commit SHA | Verified | Reviewed baseline `ed8fb6c`; final-polish commits on top: `f43b60f` (backend labels/explanation + OSRM buffer candidate), `30adb0c` (frontend waiting text + comparison summary/CSS), `f26a3c3` (README), plus the docs-alignment commit that carries this table. Record the exact submitted tip with `git rev-parse HEAD` at submission time. CI: https://github.com/cybershield00000/spotter-weather-routing/actions (green on `ed8fb6c`, run 47541456622; re-check for the submitted tip) |
+| Automated Tests | Verified | Backend 268 pytest passed, Ruff clean; frontend oxlint clean, 42 node checks + 8 vitest component tests pass (`npm test`), `tsc` + Vite production build passes; GitHub Actions CI green on main (latest runs verified 2026-12-05) |
 | Live Integration Test | Verified | Real provider runs (OSRM/Nominatim/Open-Meteo): Dallas→Houston, LA→SF, Dallas→Denver — see `docs/E2E_EVIDENCE.md` |
 | Clean-room Restart Test (098) | Passed — 2026-12-05 | Owner approved running the test despite the execution-risk flag. Fresh clone at commit `1467e40`: backend venv + install + migrations OK, **164 pytest passed**, ruff clean, frontend `npm ci` + production build OK, `GET /api/v1/health/` returned `{"status":"ok"}`, live `POST /api/v1/plan/` Dallas→Houston returned HTTP 200 with 1 real route (238.48 mi, 11 checkpoints, OSRM); weather provider was rate-limited at that moment and honestly reported Unknown (no fabrication). Temp clone removed after the test. **Historical evidence at commit `1467e40` — predates the audit fixes; not a fresh install of current HEAD** |
 | Known Limitations | Verified (documented) | `docs/LIMITATIONS.md` |
@@ -53,15 +53,22 @@ Report date: 2026-12-05. Status values: Verified / Pending / Blocked.
 ## Requirements coverage
 
 Full matrix: `docs/TRACEABILITY.md`. Summary: R1–R9 implemented
-and tested (R2's "3 routes" is provider-dependent — demonstrated
+and tested, with one explicit partial: R2's "3 routes" is
+**partially met** — met for suitable short trips (demonstrated
 live 2026-12-05 on Dallas→Fort Worth with 2 ORS HGV routes + 1
-disclosed OSRM car route; long trips still return 1–2 routes with
-honest warnings, never fabricated; R7/R8 verified via live API +
-production preview, real-browser pass still pending).
+disclosed OSRM car route) and **not met for long trips**, where
+providers return 1–2 genuine routes (candidate-count evidence in
+`docs/E2E_EVIDENCE.md`, "Route-count evidence (final polish)").
+Shortfalls are warned in the response; routes are never
+fabricated, and the ORS key does not guarantee three alternatives
+(ORS caps alternatives at ~100 km route distance). R7/R8 verified
+via live API + production preview + an independent real-desktop-
+browser pass (2026-12-05 employer-eye review); a real-phone pass
+is still pending.
 R10 (hosted app) is live on Vercel; R11 (Loom) script is ready
 and recording is the owner's (part of task 100). R12 (budget) tracked in `TASKS.md`.
 
-Test evidence: 267 backend tests (threshold boundaries, sampling,
+Test evidence: 268 backend tests (threshold boundaries, sampling,
 timezones/DST, ranking, provider failures, security, audit
 regressions F01–F16, re-audit regressions R1–R4, third-review
 regressions T1–T3), frontend
@@ -128,19 +135,20 @@ tests that fail on `303b72b`:
 |---|---|---|
 | T2 (F06) 1-mile resampling erased a 0.75 mi detour apex before dedupe | Compare original polylines: densify (vertices kept, ≤0.1 mi gaps), sample tolerance = tolerance − spacing/2 (explicit bound) | `tests/test_followup_303b72b.py` (0.75 mi apex kept in either order; 0.9 mi + density/signature cases still pass) |
 | T1 (F08) Cancellation late for slow headers (0.77 s) and slow gzip (0.55 s) vs 0.30 s budget | Watchdog thread `shutdown()`s the attempt's registered sockets at budget expiry (connect()-wrapper registry, SSLSocket for HTTPS) + explicit gzip/deflate decompression over per-read clock-checked reads | `tests/test_followup_303b72b.py` (all six loopback cases + HTTPS variants, elapsed < budget + 0.15 s), `tests/test_http_streaming_regression.py` |
-| T3 (F13) Marker priority didn't follow selection changes (JSX sort only) | `bringToFront()` on selected route's polyline + markers in an effect on selection change | `frontend/tests/route-map.test.tsx` (mounted, mocked Leaflet layers, A→B→C→A) — **jsdom ≠ real Canvas; real-browser check still owed** |
+| T3 (F13) Marker priority didn't follow selection changes (JSX sort only) | `bringToFront()` on selected route's polyline + markers in an effect on selection change | `frontend/tests/route-map.test.tsx` (mounted, mocked Leaflet layers, A→B→C→A); **verified live in a real desktop browser by the independent employer-eye review (2026-12-05): shared-endpoint clicks after A→B→C→A opened the selected route each time** — jsdom alone would not have proven Canvas hit-testing |
 
 Still unresolved after T1–T3 (not claimed solved): aggregate
 Nominatim rate across serverless instances (per-process gate
 only); connect/TLS-handshake phases bounded by socket timeout
-rather than the watchdog; no real-phone or real-browser pass yet.
+rather than the watchdog; no real-phone pass yet (desktop
+real-browser pass done by the independent review above).
 
 Remaining honest limitations after the fixes: no real-phone test;
 the F07 rate limiter is per-instance on serverless (cross-instance
 coordination would need a shared store — not claimed); the live
-3-route demonstration is one short trip (Dallas→Fort Worth) —
-long trips still return 1–2 routes; a real-browser pass is still
-owed before the Loom recording. The Loom recording and assessor
+3-route demonstration is short trips (Dallas→Fort Worth) —
+long trips still return 1–2 routes (R2 partially met, see
+Requirements coverage). The Loom recording and assessor
 repo access remain owner actions — neither is claimed done.
 
 ## Task status 081–100 (Phase 9–10)
@@ -176,23 +184,29 @@ returned 2 routes (ORS truck + OSRM), weather coverage 100%.
 
 ## Clean-room runbook (task 098 — run only with owner approval)
 
-The clone already exists at `/tmp/routshield-cleanroom` (HEAD
-`69df2f4`, verified to contain no `.env`/venv/node_modules/dist).
-With explicit owner approval to execute inside it:
+Portable: works from any fresh clone of any revision. Set
+`REV` to the commit under test (e.g. the submitted tip from
+`git rev-parse HEAD`). The historical 2026-12-05 run at
+`1467e40` (164 tests) is recorded in the delivery table above;
+it is not evidence for later revisions.
 
 ```bash
-cd /tmp/routshield-cleanroom
+REV=<commit-sha>
+git clone https://github.com/cybershield00000/spotter-weather-routing.git /tmp/routshield-cleanroom
+cd /tmp/routshield-cleanroom && git checkout "$REV"
 cp .env.example .env   # then set DJANGO_SECRET_KEY to a locally generated dev value in this copy only
 cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python manage.py migrate --noinput
 .venv/bin/python -m pytest -q && .venv/bin/ruff check .
 .venv/bin/python manage.py runserver 127.0.0.1:8000 &  # curl /api/v1/health/, then stop
-cd ../frontend && npm ci && npm run lint && npm run build
+cd ../frontend && npm ci && npm run lint && npm test && npm run build
 ```
 
-Expected: 267 tests pass (current suite), lint/build green, health returns
-`{"status":"ok"}`. Any failure = fix in the main repo, push, and
-re-run from a fresh clone. Never commit the temp `.env`.
+Expected: the test count of the checked-out revision passes
+(268 backend tests at the final-polish tip), lint/tests/build
+green, health returns `{"status":"ok"}`. Any failure = fix in the
+main repo, push, and re-run from a fresh clone. Never commit the
+temp `.env`; delete the clone afterwards.
 
 ## Remaining owner actions (in order)
 
@@ -203,9 +217,11 @@ re-run from a fresh clone. Never commit the temp `.env`.
 3. ~~Deploy (087/088)~~ — **done 2026-12-05** on Vercel Hobby:
    https://spotter-weather-routing-rho.vercel.app
 4. ~~Verify hosted links (090)~~ — **done 2026-12-05**.
-5. **Real-browser pass:** open the hosted app, click routes/
-   checkpoints, drag the slider, check mobile layout (closes the
-   task-079 gap in `docs/E2E_EVIDENCE.md`).
+5. **Real-phone pass:** open the hosted app on a phone, search,
+   select, click routes/checkpoints, drag the slider, check the
+   stacked mobile layout (desktop real-browser pass was done by
+   the independent 2026-12-05 review; the phone check closes the
+   remaining task-079 gap in `docs/E2E_EVIDENCE.md`).
 6. **Record the Loom (096)** using `docs/LOOM_SCRIPT.md`; set
    link visibility so assessors can open it without an account.
 7. **Grant assessor access to the GitHub repo** (invite Spotter's

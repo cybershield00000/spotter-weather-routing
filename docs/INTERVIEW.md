@@ -26,8 +26,10 @@ the key rule — risk is computed once, server-side, and shipped as
 data.
 
 **3. Why is planning stateless? No database models?**
-A plan is a pure function of (origin, destination, departure,
-load, interval) plus live provider data. Storing plans would add
+The risk and ranking functions are pure (same inputs → same
+outputs, no I/O); the planning orchestration around them depends
+on live provider data (routes, weather), so a whole plan is not a
+pure function. Storing plans would add
 staleness questions (weather changes) with no assessment benefit.
 SQLite exists only for Django contrib apps; nothing user-facing
 is persisted. This also makes free-tier hosting with an ephemeral
@@ -36,12 +38,21 @@ filesystem safe (D13).
 ## Routing & ETAs
 
 **4. How do you get 3 routes? What if the provider returns fewer?**
-OSRM `alternatives=2` (or ORS `alternative_routes.target_count=3`
-with a key). Responses are deduplicated by a coarse signature
-(start/mid/end + distance). If fewer distinct routes come back,
-the API returns the actual count with a warning — routes are never
-fabricated. Live: Dallas→Houston returned 1, LA→SF and
-Dallas→Denver returned 2 (D7).
+OSRM `alternatives=3` (one buffer candidate, capped after dedupe)
+or ORS `alternative_routes.target_count=3` with a key (ORS caps
+alternatives at ~100 km route distance; longer trips get one HGV
+route plus OSRM supplementation). Deduplication compares the
+original polylines symmetrically: vertices are preserved and
+segments densified to ≤0.1-mile spacing, then every point must lie
+within 0.45 miles of the other route's original segments (the
+0.05-mile half-spacing gives an explicit error bound under the
+0.5-mile tolerance). Distances are computed in a local
+tangent-plane projection — an approximation, not a geodesic
+guarantee (D23). If fewer distinct routes come back, the API
+returns the actual count with a warning — routes are never
+fabricated. Live: Dallas→Fort Worth returned 3 (2 ORS HGV + 1
+disclosed OSRM car); Dallas→Houston returned 1; LA→SF and
+Dallas→Denver returned 2 (D7/D15, `docs/E2E_EVIDENCE.md`).
 
 **5. OSRM is a car profile. Isn't this a truck app?**
 Yes — that's the main documented limitation. OSRM demo needs no
@@ -92,13 +103,15 @@ never a guess. All covered by conversion tests.
 
 ## Risk engine
 
-**11. Spotter's table overlaps at boundaries (0.10 in both Low and
-Moderate). What did you do?**
-Lower bound inclusive, upper exclusive, Severe top inclusive
-(rain ≤1.00 Severe, >1.00 No Travel). At an exact boundary the
+**11. Spotter's table writes adjacent bands with shared endpoints
+(0.25 ends Moderate and starts High). What did you do?**
+Read the table as written: rain Low is strictly below 0.10 in/hr
+(`docs/REQUIREMENTS.md`), and the written ranges share endpoints
+(0.25, 0.50, 1.00). My documented interpretation (D1): lower bound
+inclusive, upper exclusive, Severe top inclusive (rain ≤1.00
+Severe, >1.00 No Travel) — so at an exact shared endpoint the
 higher (safer) category wins; no rounding before classification.
-Documented as D1 and parametrized in tests (24.99/25, 0.09/0.10,
-0.49/0.50, …).
+Parametrized in tests (24.99/25, 0.09/0.10, 0.49/0.50, …).
 
 **12. Load rules: 30,000 lb exactly — triggered?**
 No. The rules say `>30,000` and `>40,000`, applied literally with
@@ -137,27 +150,38 @@ actual numbers so it can never contradict the ranking.
 Real frame data only: the API returns 49 hourly frames with every
 checkpoint's weather+risk. The canvas layer draws radial blobs
 normalized to the official thresholds (55 mph / 1.0 in/hr /
-3.0 in/hr / score 4); Unknown points are skipped. The blend
-between checkpoints is an interpolation estimate along corridors —
-stated in the UI. Slider moves are local state only: zero API
-calls, and the recommendation never changes with the slider.
+3.0 in/hr / score 4); Unknown points render as a gray marker with
+a "?" — visibly distinct from Low, never skipped into invisibility.
+Each frame carries its own coverage (known/total for the displayed
+hour), reported separately from ETA weather coverage (the coverage
+at each checkpoint's arrival time, which is what the
+recommendation uses). The blend between checkpoints is an
+interpolation estimate along corridors — stated in the UI. Slider
+moves are local state only: zero API calls, and the recommendation
+never changes with the slider.
 
 **18. Map performance with many checkpoints?**
 Map created once; memoized components; Leaflet canvas renderer;
 heatmap layer updates in place on slider moves instead of
-recreating routes. Backend caps checkpoints at 500/route. Honest
-gap: no automated browser E2E yet (Playwright unavailable in the
-build VM) — verified via live API + production preview + bundle
-checks; a real-browser pass is still recommended (E2E_EVIDENCE.md).
+recreating routes. Backend caps checkpoints at 500/route.
+Verification scope: no automated Playwright E2E (unavailable in
+the build VM); component tests mock Leaflet layers. Independent
+reviews did run the deployed app in a real desktop browser
+(2026-12-05: full plan, slider to +48 h, shared-endpoint clicks
+A→B→C→A) — a real-phone pass is still pending
+(E2E_EVIDENCE.md).
 
 ## Reliability, security, deployment
 
 **19. What happens when a provider fails?**
-One retry policy: ≤2 retries, transient only (429/5xx/timeout/
-connection), `Retry-After` capped at 2 s. Routing/geocoding
-failures → structured 404/502. Weather failure → Unknown
-checkpoints + warning, request still succeeds, nothing recommended
-as safe. No stack traces ever returned (D12).
+One retry policy under a 50 s end-to-end deadline: ≤2 retries,
+transient only (429/5xx/timeout/connection). `Retry-After` (seconds
+or HTTP-date) is respected as sent — if the required delay exceeds
+the remaining budget, the attempt ends with a retryable
+`rate_limited` error carrying the timing instead of retrying early
+(D17). Routing/geocoding failures → structured 404/502. Weather
+failure → Unknown checkpoints + warning, request still succeeds,
+nothing recommended as safe. No stack traces ever returned (D12).
 
 **20. Security posture?**
 Secrets only in env (`.env` gitignored; history scanned clean);
@@ -169,12 +193,17 @@ a fail-loud guard against the dev secret key; no SSRF surface
 clean. Full review: `docs/SECURITY.md`.
 
 **21. How is it deployed? What does it cost?**
-Render free tier via `render.yaml`: gunicorn web service +
-static frontend, $0. Cold starts (~1 min after 15 idle minutes)
-are handled with honest UI waiting states — no keep-alive tricks.
-Ephemeral filesystem is fine because planning is stateless.
-Deployment itself is an owner action (account + Blueprint apply);
-prep and instructions are complete (D13, README).
+Live on Vercel Hobby ($0, no payment method): one same-origin
+deployment — `vercel.json` builds the React frontend to
+`frontend/dist` and rewrites `/api/*` to `api/index.py`, which
+exposes the Django WSGI app as a Python serverless function.
+First requests after idle can be slow; the UI shows observable
+connecting/elapsed states — no keep-alive tricks. Ephemeral
+filesystem is fine because planning is stateless. `render.yaml`
+and the Dockerfile remain in the repo as alternative/history
+(Render was blocked by its card requirement; HF Docker Spaces
+need paid PRO) — they are not the active deployment
+(`docs/VERCEL_DEPLOY.md`).
 
 **22. What would you do next with more time?**
 Real-browser Playwright E2E; (ORS truck-profile key is configured
@@ -184,9 +213,9 @@ if saved trips/accounts enter scope.
 
 ## Numbers to have ready
 
-- Backend: 267 pytest tests, ruff clean. Frontend: tsc + Vite
-  build + oxlint clean + node/vitest tests. CI runs both on
-  every push.
+- Backend: 268 pytest tests, ruff clean. Frontend: tsc + Vite
+  build + oxlint clean + 42 node checks + 8 vitest component
+  tests. CI runs both on every push.
 - Live E2E: Dallas→Houston (1 route, 238 mi), LA→SF (2 routes,
   tie broken by travel time), Dallas→Denver (2 routes, 795/880 mi,
   recommendation by average risk), Dallas→Fort Worth (3 routes:

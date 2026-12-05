@@ -38,7 +38,7 @@ Third review of `303b72b` (T1–T3: total cancellation incl.
 headers/compressed bodies, original-geometry dedupe, Leaflet
 selection ordering) fixed under D23.
 Per-finding evidence table: `docs/DELIVERY.md`. Current totals:
-267 backend pytest tests + frontend node/vitest tests, CI green
-on main. Still owed before submission: real-browser pass, Loom
-recording (owner), assessor repo access (owner). No real-phone
-verification is claimed.
+268 backend pytest tests + frontend node/vitest tests, CI green
+on main. Still owed before submission: real-phone pass (desktop
+real-browser pass done by independent review 2026-12-05), Loom
+recording (owner), assessor repo access (owner).
