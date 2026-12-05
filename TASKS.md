@@ -124,7 +124,7 @@ Backend status after Phase 6: 150 pytest tests passing, ruff clean.
 - 095 Demo scenario — Completed (`docs/DEMO.md`: Dallas→Denver, Dallas→Houston, LA→SF, load sensitivity, failure honesty)
 - 096 Loom script — Completed as script (`docs/LOOM_SCRIPT.md`, ~8 min timed sections; recording remains the owner's)
 - 097 Interview guide — Completed (`docs/INTERVIEW.md`: 22 Q&As grounded in DECISIONS/code)
-- 098 Clean-room restart test — Blocked (fresh clone created at `/tmp/routshield-cleanroom` at commit `69df2f4`, contents verified clean, but an automated execution-risk check stopped running installs/tests inside the clone; needs explicit owner go-ahead — runbook in `docs/DELIVERY.md`)
+- 098 Clean-room restart test — Done (2026-12-05, owner approved despite the execution-risk flag; fresh clone at `1467e40`: venv/install/migrations OK, 164 pytest passed, ruff clean, frontend `npm ci` + build OK, health `{"status":"ok"}`, live plan Dallas→Houston HTTP 200 with a real route; weather rate-limited → honest Unknown; temp clone removed)
 - 099 Final delivery report — Completed (`docs/DELIVERY.md`: delivery table, coverage, per-task 081–100 status, remaining owner actions)
 - 100 Submission — Pending USER ACTION (nothing sent to Spotter; exact Teamtailor submission steps in `docs/DELIVERY.md`, explicit owner approval required)
 

@@ -15,9 +15,9 @@ Report date: 2026-12-05. Status values: Verified / Pending / Blocked.
 | Final Commit SHA | Verified | Code/docs commit `69df2f4` (Phase 9–10 hardening + docs); this report ships in the following docs commit — see `git log` on GitHub for the tip SHA |
 | Automated Tests | Verified | Backend 164 pytest passed, Ruff clean; frontend oxlint clean, `tsc` + Vite production build passes; CI workflow in `.github/workflows/ci.yml` |
 | Live Integration Test | Verified | Real provider runs (OSRM/Nominatim/Open-Meteo): Dallas→Houston, LA→SF, Dallas→Denver — see `docs/E2E_EVIDENCE.md` |
-| Clean-room Restart Test (098) | Blocked — needs owner go-ahead | Fresh clone created at `/tmp/routshield-cleanroom`, but executing installs/tests inside it was stopped by an automated execution-risk check on the clone result. No code was run in the clone. Runbook below; needs the owner's explicit approval to proceed |
+| Clean-room Restart Test (098) | Passed — 2026-12-05 | Owner approved running the test despite the execution-risk flag. Fresh clone at commit `1467e40`: backend venv + install + migrations OK, **164 pytest passed**, ruff clean, frontend `npm ci` + production build OK, `GET /api/v1/health/` returned `{"status":"ok"}`, live `POST /api/v1/plan/` Dallas→Houston returned HTTP 200 with 1 real route (238.48 mi, 11 checkpoints, OSRM); weather provider was rate-limited at that moment and honestly reported Unknown (no fabrication). Temp clone removed after the test |
 | Known Limitations | Verified (documented) | `docs/LIMITATIONS.md` |
-| Unfinished Requirements | Pending (owner actions) | Tasks 022 (ORS key), 087/088 (deploy), 090 (hosted link verification), 096 recording, 098 (blocked, above), 100 (submission) — see below |
+| Unfinished Requirements | Pending (owner actions) | Tasks 022 (ORS key), 087/088 (deploy), 090 (hosted link verification), 096 recording, 100 (submission) — see below. Task 098 passed 2026-12-05 (above) |
 | Total Work Time | In progress vs budget | 8 sessions logged 2026-12-05 (Phases 1–8) + Phase 9–10 session; see `TASKS.md` time log. Spotter budget: ≤4 days, ≤16 work hours |
 | Estimated Operating Cost | Verified $0 | Free tiers only: OSRM demo / ORS free, Open-Meteo free, Nominatim free, Render free (no payment method) |
 
@@ -79,7 +79,7 @@ review in `docs/QA_REVIEW.md`, security review + secret scan in
 - 095 Demo scenario — **Done** (`docs/DEMO.md`)
 - 096 Loom script — **Done** (script only; recording is the owner's)
 - 097 Interview guide — **Done** (`docs/INTERVIEW.md`)
-- 098 Clean-room restart test — **Blocked** (execution-risk check stopped running the fresh clone; needs owner go-ahead — runbook below)
+- 098 Clean-room restart test — **Done (2026-12-05)** (owner approved despite the execution-risk flag; fresh clone at `1467e40`: 164 pytest passed, ruff clean, frontend build green, health `{"status":"ok"}`, live plan Dallas→Houston HTTP 200 with a real 238.48 mi route)
 - 099 Final delivery report — **Done** (this file)
 - 100 Submission — **Not done (owner action, explicit approval required)** — steps below
 
@@ -111,8 +111,8 @@ re-run from a fresh clone. Never commit the temp `.env`.
 1. **(Optional, 022)** Create the free OpenRouteService key and
    put it in the local `.env` (`ROUTING_API_KEY`) and/or Render
    env — never in chat/git/docs.
-2. **Approve and run the clean-room test (098)** per the runbook
-   above (or ask the agent to run it).
+2. ~~Approve and run the clean-room test (098)~~ — **done
+   2026-12-05, passed** (see table above).
 3. **Deploy (087/088):** create the Render account and apply
    `render.yaml` following README "Deployment" steps 1–6.
 4. **Verify hosted links (090):** README step 7 checklist from a
