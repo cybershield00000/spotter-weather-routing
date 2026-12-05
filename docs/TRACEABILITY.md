@@ -10,7 +10,15 @@
 | R6 | Recommend best route (Severe miles → High miles → avg risk → time) | `planner/risk/recommendation.py` lexicographic ranking; No Travel/incomplete ineligible (D3/D4); data-derived explanation | `tests/test_recommendation.py` ranking scenarios (077) + `tests/test_planning.py` API flows + live E2E (docs/E2E_EVIDENCE.md) | Done (Phase 6) |
 | R7 | Map: routes, checkpoints, risk levels, ETAs, summaries | `frontend/src/map/RouteMap.tsx` (Leaflet/OSM, identity-colored polylines, risk-colored checkpoint markers + popups), `frontend/src/components/RouteCards.tsx`, `TripForm.tsx` + `PlaceInput.tsx` (geocode autocomplete) | Task-079 manual-equivalent E2E (docs/E2E_EVIDENCE.md): live Dallas→Denver plan through the real API + production preview + bundle checks; pixel-level browser behavior not yet verified | Done (Phase 7; real-browser check pending) |
 | R8 | Weather heatmap on trip corridor + 0–48h slider | `frontend/src/map/HeatmapLayer.tsx` (custom canvas layer, real `forecast_frames` only, metric selector wind/rain/snow/risk + legend), `frontend/src/components/ForecastStrip.tsx` (49-frame slider, no API calls on move, recommendation unaffected) | Task-079 manual-equivalent E2E (49 frames verified live; slider is local state only) | Done (Phase 7; real-browser check pending) |
-| R9 | Deliverable: GitHub repository | https://github.com/cybershield00000/spotter-weather-routing (private) | — | Done (Phases 1–2) |
-| R10 | Deliverable: hosted application | Render (or equivalent free host) | Clean-browser check | Pending (needs account) |
-| R11 | Deliverable: 5–10 min Loom walkthrough | Loom script + recording | — | Pending (user records) |
-| R12 | Budget: ≤4 days, ≤16 work hours, $0 | TASKS.md time log | — | In progress |
+| R9 | Deliverable: GitHub repository | https://github.com/cybershield00000/spotter-weather-routing (private) | — | Done (Phases 1–2; Phase 9–10 commits pushed 2026-12-05) |
+| R10 | Deliverable: hosted application | Render free tier: gunicorn web service + static site (`render.yaml`, D13); prod settings verified locally (`check --deploy` clean, gunicorn smoke test) | Clean-browser check after deploy (README step 7) | Prep done (Phase 9); deploy pending owner account (tasks 087/088/090) |
+| R11 | Deliverable: 5–10 min Loom walkthrough | `docs/LOOM_SCRIPT.md` (~8 min timed script) + owner recording | — | Script done (task 096); recording pending owner |
+| R12 | Budget: ≤4 days, ≤16 work hours, $0 | TASKS.md time log (9 sessions, all 2026-12-05) | — | In progress (within budget so far; $0 spent) |
+
+Phase 9–10 additions: security review + clean repo/history secret
+scan (`docs/SECURITY.md`, tasks 081–082), production hardening
+(D14), `docs/ALGORITHMS.md` (092), `docs/LIMITATIONS.md` (094),
+`docs/DEMO.md` (095), `docs/INTERVIEW.md` (097),
+`docs/DELIVERY.md` (099). Task 098 clean-room restart test is
+blocked pending owner go-ahead (see DELIVERY.md); task 100
+submission requires explicit owner approval.

@@ -104,9 +104,32 @@ Backend status after Phase 6: 150 pytest tests passing, ruff clean.
 - 079 Browser E2E — Completed via documented manual-equivalent (Playwright unavailable in VM; live backend + `vite preview` + real Dallas→Denver plan + bundle checks in `docs/E2E_EVIDENCE.md`; pixel-level browser behavior explicitly NOT verified)
 - 080 Independent QA review — Completed (`docs/QA_REVIEW.md`: 0 critical/high, 2 medium fixed — autocomplete keyboard trap, partial-data heading; backend 154 tests + frontend build/lint re-run green)
 
-## Phases 9–10
-Steps 081–100 tracked live in the Muse space; this file is updated at
-each phase boundary with actual time spent.
+## Phase 9 — Security + production prep (1h30 budget)
+- 081 Security review — Completed (`docs/SECURITY.md`: env-driven CORS/CSRF origins, 1 MB request cap, HTTPS/HSTS prod hardening, secret-key fail-loud guard, WhiteNoise, finite-load + 200-char input caps, 500-checkpoint cap verified, no SSRF surface; 10 new tests in `tests/test_security.py`)
+- 082 Repo secret scan — Completed CLEAN (tracked files + full git history grep-scanned, filenames/counts only; `.env`/keys/sqlite never committed; `.env`/venv/node_modules/dist/staticfiles gitignored; gitleaks unavailable, grep-based — see `docs/SECURITY.md`)
+- 083 Git commits — Completed (history verified organized by phase with meaningful messages; no fabricated history; see `git log`)
+- 084 Backend production — Completed (gunicorn start command in `render.yaml`, prod settings via env, health path `/api/v1/health/`; `manage.py check --deploy` under prod-like env: no issues; local gunicorn smoke test: health 200, HTTP→HTTPS 301)
+- 085 Frontend production — Completed (`VITE_API_BASE_URL` env-driven, prod build passes with prod-like URL embedded, bundle grep: 0 secret patterns, no client router so no SPA rewrites needed — documented in README/D14)
+- 086 Hosting choice — Completed (Render free tier verified 2026-12-05 against render.com/docs/free + static-sites: 15-min spin-down, ~1 min wake, 750 free hours, ephemeral FS, static CDN always-on; DECISIONS D13; no paid plan)
+- 087 Deploy backend — Pending USER ACTION (no account created, nothing deployed; `render.yaml` web service + exact README steps prepared)
+- 088 Deploy frontend — Pending USER ACTION (same Blueprint static site; README steps prepared)
+- 089 Production-issue prep — Completed for prep only (CORS/HTTPS config, backend timeouts verified, frontend cold-start UX: health retries + "waking up" status, elapsed-time waiting message, 120 s client timeout; no keep-alive tricks; hosted-env testing awaits 087/088)
+- 090 Final link verification — Pending (cannot verify hosted links before deploy; checklist in README "Deployment" step 7)
+
+## Phase 10 — Docs + delivery prep (1h budget)
+- 091 Professional README — Completed (overview, links table, features, architecture, run locally, env vars, APIs, risk summary, Render deployment steps, testing, docs index, attribution)
+- 092 Algorithm docs — Completed (`docs/ALGORITHMS.md`: sampling, ETA model, unit conversions, risk bands + load rules, segment miles, weighted average, lexicographic ranking, No Travel/incomplete policies, heatmap interpolation)
+- 093 API docs — Completed (verified against implementation 2026-12-05; input limits, `geocoding_error` code, curl + response examples added)
+- 094 Known limitations — Completed (`docs/LIMITATIONS.md`)
+- 095 Demo scenario — Completed (`docs/DEMO.md`: Dallas→Denver, Dallas→Houston, LA→SF, load sensitivity, failure honesty)
+- 096 Loom script — Completed as script (`docs/LOOM_SCRIPT.md`, ~8 min timed sections; recording remains the owner's)
+- 097 Interview guide — Completed (`docs/INTERVIEW.md`: 22 Q&As grounded in DECISIONS/code)
+- 098 Clean-room restart test — Blocked (fresh clone created at `/tmp/routshield-cleanroom` at commit `69df2f4`, contents verified clean, but an automated execution-risk check stopped running installs/tests inside the clone; needs explicit owner go-ahead — runbook in `docs/DELIVERY.md`)
+- 099 Final delivery report — Completed (`docs/DELIVERY.md`: delivery table, coverage, per-task 081–100 status, remaining owner actions)
+- 100 Submission — Pending USER ACTION (nothing sent to Spotter; exact Teamtailor submission steps in `docs/DELIVERY.md`, explicit owner approval required)
+
+Backend status after Phase 9: 164 pytest tests passing, ruff clean.
+Frontend: oxlint clean, production build passing.
 
 ## Time log
 - 2026-12-05: Phase 1 docs & environment check (session 1)
@@ -117,3 +140,5 @@ each phase boundary with actual time spent.
 - 2026-12-05: Phase 6 recommendation + backend integration (session 5)
 - 2026-12-05: Phase 7 UI + map (session 6)
 - 2026-12-05: Phase 8 UX + tests + QA review (session 6)
+- 2026-12-05: Phase 9 security + production prep (session 7)
+- 2026-12-05: Phase 10 docs + delivery prep (session 7; clean-room 098 blocked pending owner go-ahead)
