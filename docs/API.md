@@ -136,9 +136,12 @@ Each checkpoint object:
 | `risk` | object | `{level, score, reasons}` — level is `low`/`moderate`/`high`/`severe`/`no_travel`/`unknown`, score 0–4 (null for unknown), reasons cite the values and rules that fired |
 
 Each forecast frame: `{hour_offset (0–48), time (UTC), time_local,
-points: [{route_id, checkpoint_index, distance_miles, lat, lon,
-weather|null, risk}]}` — every checkpoint's weather and risk at that
-hour, so the Phase 7 slider/heatmap needs no further API calls.
+coverage: {known, total, ratio}, points: [{route_id,
+checkpoint_index, distance_miles, lat, lon, weather|null, risk}]}` —
+every checkpoint's weather and risk at that hour, so the Phase 7
+slider/heatmap needs no further API calls. Frame `coverage` counts
+known points at that frame's hour and is distinct from the top-level
+`weather_coverage`, which counts ETA-matched weather (F11).
 Frame risk is display data only; the recommendation always uses
 ETA-matched checkpoint risk, never slider-hour risk.
 

@@ -299,7 +299,10 @@ def compute_risk_miles(distances_and_levels):
         seg_level = segment_risk(level_a, level_b)
         key = seg_level.label if seg_level is not None else UNKNOWN_LABEL
         miles[key] += length
-    return {key: round(value, 2) for key, value in miles.items()}
+    # F02: full precision — these miles feed eligibility and the
+    # lexicographic ranking; rounding to display precision first made
+    # distinct routes tie and let a faster, worse route win.
+    return miles
 
 
 @dataclass(frozen=True)
@@ -330,14 +333,17 @@ def compute_average_risk(risk_miles):
         return AverageRisk(average=None, known_miles=0.0, total_miles=0.0, coverage_ratio=None)
     if known <= 0:
         return AverageRisk(
-            average=None, known_miles=0.0, total_miles=round(total, 2), coverage_ratio=0.0
+            average=None, known_miles=0.0, total_miles=total, coverage_ratio=0.0
         )
     weighted = sum(
         float(risk_miles.get(level.label, 0.0)) * int(level) for level in RiskLevel
     )
+    # F02: full precision — the average is a ranking term; rounding it
+    # (or the miles it derives from) before ranking flipped decisions
+    # between routes that differ below display precision.
     return AverageRisk(
-        average=round(weighted / known, 4),
-        known_miles=round(known, 2),
-        total_miles=round(total, 2),
-        coverage_ratio=round(known / total, 4),
+        average=weighted / known,
+        known_miles=known,
+        total_miles=total,
+        coverage_ratio=known / total,
     )

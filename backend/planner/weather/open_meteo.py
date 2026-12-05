@@ -140,10 +140,14 @@ def parse_hourly(payload):
             moment = moment.replace(tzinfo=UTC)  # we always request timezone=UTC
         rain_part = _length_to_inches(at(rain, index), units.get('rain'))
         shower_part = _length_to_inches(at(showers, index), units.get('showers'))
-        if rain_part is None and shower_part is None:
+        # F01: rain and showers are independently required components of
+        # the rain rate. If either is missing the sum is Unknown (None);
+        # a missing component is never silently treated as 0, which
+        # would fabricate a Low-risk forecast from absent data.
+        if rain_part is None or shower_part is None:
             rain_rate = None
         else:
-            rain_rate = (rain_part or 0.0) + (shower_part or 0.0)
+            rain_rate = rain_part + shower_part
         series.times.append(moment.astimezone(UTC))
         series.wind_mph.append(
             _wind_to_mph(at(wind, index), units.get('wind_speed_10m'))
@@ -224,16 +228,15 @@ def weather_at(series, moment):
     snow = _accumulation_at(series.snow_in_hr, series.times, moment)
     if wind is None or rain is None or snow is None:
         return None
+    # F02: return full float precision. Rounding here changed risk
+    # classification at the official thresholds (e.g. rain 1.00004 ->
+    # 1.0 turned No Travel into Severe). Values are rounded only when
+    # formatted for display, never before a decision.
     return {
-        'wind_mph': round(wind, 2),
-        'wind_gusts_mph': (
-            round(g, 2)
-            if (g := _interpolate(series.wind_gusts_mph, series.times, moment))
-            is not None
-            else None
-        ),
-        'rain_in_hr': round(rain, 4),
-        'snow_in_hr': round(snow, 4),
+        'wind_mph': wind,
+        'wind_gusts_mph': _interpolate(series.wind_gusts_mph, series.times, moment),
+        'rain_in_hr': rain,
+        'snow_in_hr': snow,
         'weather_code': _nearest_code(series.weather_code, series.times, moment),
     }
 

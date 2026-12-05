@@ -36,9 +36,11 @@ def attach_weather(routes_checkpoints, departure_at, display_tz, client=None):
     for Unknown). ``departure_at`` is aware UTC.
 
     Returns (forecast_frames, forecast_reference_time, coverage, warnings):
-    - forecast_frames: 49 dicts {hour_offset, time, time_local, points}
+    - forecast_frames: 49 dicts {hour_offset, time, time_local,
+      coverage {known, total, ratio}, points}
     - forecast_reference_time: frame-0 time (ISO UTC)
-    - coverage: {known, total, ratio} across all checkpoints
+    - coverage: {known, total, ratio} of ETA-matched weather across
+      all checkpoints (frame coverage is reported per frame, F11)
     - warnings: list of strings
     """
     client = client or default_client
@@ -102,11 +104,23 @@ def attach_weather(routes_checkpoints, departure_at, display_tz, client=None):
                         'weather': weather_at(series, frame_time),
                     }
                 )
+        # F11: per-frame coverage, distinct from the ETA coverage
+        # above. A frame can have zero known points (e.g. +48 h beyond
+        # the provider's horizon) while every checkpoint ETA is known;
+        # the UI must be able to say so instead of showing an empty
+        # heatmap that looks like Low risk everywhere.
+        frame_known = sum(1 for point in points if point['weather'] is not None)
+        frame_total = len(points)
         frames.append(
             {
                 'hour_offset': hour_offset,
                 'time': frame_time.isoformat(),
                 'time_local': format_in_timezone(frame_time, display_tz),
+                'coverage': {
+                    'known': frame_known,
+                    'total': frame_total,
+                    'ratio': round(frame_known / frame_total, 4) if frame_total else None,
+                },
                 'points': points,
             }
         )
