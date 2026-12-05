@@ -135,7 +135,7 @@ def test_plan_full_shape_and_recommendation(client):
     assert len(body['routes']) == 2
     # Equal risk -> shortest travel time wins (lexicographic step 4).
     assert body['recommended_route_id'] == 'route-2'
-    assert 'route-2' in body['recommendation_reason']
+    assert 'Route B is recommended' in body['recommendation_reason']
 
     route = body['routes'][0]
     assert route['risk_miles']['low'] == pytest.approx(110.0)

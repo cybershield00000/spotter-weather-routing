@@ -455,7 +455,7 @@ def test_plan_returns_checkpoints_with_weather(client):
     assert body['routes'][0]['average_risk'] == pytest.approx(0.0)
     assert body['routes'][0]['eligible'] is True
     assert body['recommended_route_id'] == 'route-1'
-    assert 'route-1' in body['recommendation_reason']
+    assert 'Route A is recommended' in body['recommendation_reason']
     assert body['routes'][0]['weather_coverage']['ratio'] == 1.0
     assert len(body['forecast_frames']) == 49
     # F09: frame values are [wind, gusts, rain, snow, code, risk_score]

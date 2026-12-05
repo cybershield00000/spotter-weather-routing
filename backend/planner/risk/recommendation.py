@@ -140,6 +140,72 @@ def _describe(summary):
     )
 
 
+def route_label(summaries, summary):
+    """User-facing label ('Route A', 'Route B', …) from the route's
+    position in the response list — the same mapping the frontend
+    uses for cards and map popups. The stable API id (route-1, …)
+    stays the identity; only display text uses letters."""
+    for index, candidate in enumerate(summaries):
+        if candidate.route_id == summary.route_id:
+            if index < 26:
+                return f'Route {chr(65 + index)}'
+            break
+    return f'Route {summary.route_id}'
+
+
+_RANK_FIELDS = (
+    ('Severe miles', lambda s: s.severe_miles, _miles_text),
+    ('High miles', lambda s: s.high_miles, _miles_text),
+    (
+        'average risk',
+        lambda s: s.average_risk if s.average_risk is not None else float('inf'),
+        lambda v: f'{v:.2f}' if v != float('inf') else 'unknown',
+    ),
+    ('travel time', lambda s: s.duration_seconds, _duration_text),
+)
+
+
+def _differentiating_criterion(summaries, winner):
+    """Short, data-computed reason the winner won: the first ranking
+    field (official lexicographic order) on which the winner differs
+    from the runner-up eligible route. Returns None when there is no
+    eligible runner-up to compare against."""
+    ranked = rank_routes(summaries)
+    if len(ranked) < 2 or ranked[0].route_id != winner.route_id:
+        return None
+    runner_up = ranked[1]
+    winner_label = route_label(summaries, winner)
+    runner_label = route_label(summaries, runner_up)
+    tied = []
+    for name, value_of, format_value in _RANK_FIELDS:
+        winner_value = value_of(winner)
+        runner_value = value_of(runner_up)
+        if winner_value == runner_value:
+            tied.append(f'{name} ({format_value(winner_value)})')
+            continue
+        if name == 'travel time':
+            decision = (
+                f'{winner_label} wins on shortest travel time '
+                f'({format_value(winner_value)} vs {runner_label} '
+                f'{format_value(runner_value)})'
+            )
+        else:
+            decision = (
+                f'{winner_label} wins on fewest {name} '
+                f'({format_value(winner_value)} vs {runner_label} '
+                f'{format_value(runner_value)})'
+            )
+        if tied:
+            return (
+                f'Eligible routes tie on {", ".join(tied)}; {decision}.'
+            )
+        return f'{decision}.'
+    return (
+        f'Eligible routes tie on every ranking field; {winner_label} '
+        'is first in provider order.'
+    )
+
+
 def build_explanation(summaries, recommended):
     """Data-derived recommendation explanation (task 054).
 
@@ -159,8 +225,12 @@ def build_explanation(summaries, recommended):
         return f'{POSTPONE_MESSAGE} (Each route {detail}.)'
 
     parts = [
-        f'Route {recommended.route_id} is recommended: {_describe(recommended)}.'
+        f'{route_label(summaries, recommended)} is recommended: '
+        f'{_describe(recommended)}.'
     ]
+    criterion = _differentiating_criterion(summaries, recommended)
+    if criterion:
+        parts.append(criterion)
     for other in summaries:
         if other.route_id == recommended.route_id:
             continue
@@ -170,9 +240,9 @@ def build_explanation(summaries, recommended):
                 if other.has_no_travel
                 else 'has incomplete weather coverage'
             )
-            parts.append(f'Route {other.route_id} is ineligible ({reason}).')
+            parts.append(f'{route_label(summaries, other)} is ineligible ({reason}).')
         else:
-            parts.append(f'Route {other.route_id} has {_describe(other)}.')
+            parts.append(f'{route_label(summaries, other)} has {_describe(other)}.')
     if len(summaries) == 1:
         parts.append('It is the only route returned by the routing provider.')
     return ' '.join(parts)

@@ -195,7 +195,11 @@ class OSRMProvider:
         data = _get_json(
             url,
             params={
-                'alternatives': max(0, max_routes - 1),
+                # One buffer candidate beyond max_routes (the demo
+                # rejects alternatives > 3 with HTTP 400): if dedupe
+                # merges a near-duplicate, a genuine extra can still
+                # fill the requested count. Capped after dedupe.
+                'alternatives': min(3, max(0, max_routes)),
                 'geometries': 'geojson',
                 'overview': 'full',
                 'steps': 'false',
@@ -203,7 +207,7 @@ class OSRMProvider:
             headers={'User-Agent': USER_AGENT},
             deadline=deadline,
         )
-        return self.parse_response(data)
+        return self.parse_response(data)[:max_routes]
 
     @staticmethod
     def parse_response(data):

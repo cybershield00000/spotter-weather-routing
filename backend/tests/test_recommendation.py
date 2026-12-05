@@ -119,19 +119,36 @@ def test_explanation_cites_actual_numbers():
     winner = _summary('route-2', [LOW, LOW, LOW, LOW], duration=7200)
     loser = _summary('route-1', [LOW, SEVERE, SEVERE, LOW], duration=3600)
     text = build_explanation([loser, winner], winner)
-    assert 'Route route-2 is recommended' in text
+    # User-facing labels come from list position (Route A/B), matching
+    # the cards and map popups; API ids stay route-1/route-2.
+    assert 'Route B is recommended' in text
+    assert 'Route route-2' not in text
     assert '0.00 severe miles' in text
     # Loser severe miles: segments 0-25 Severe (higher endpoint), 25-50 Severe,
     # 50-75 Severe -> 75.00 severe miles must appear verbatim.
     assert '75.00 severe miles' in text
     assert '2h 00m' in text  # winner duration 7200s
+    # First differentiating criterion: Severe miles decides here.
+    assert 'Route B wins on fewest Severe miles (0.00 vs Route A 75.00)' in text
 
 
 def test_explanation_marks_ineligible_routes():
     winner = _summary('route-1', [LOW, LOW], duration=3600)
     blocked = _summary('route-2', [NO_TRAVEL, LOW], duration=3600)
     text = build_explanation([winner, blocked], winner)
-    assert 'Route route-2 is ineligible (contains a No Travel checkpoint)' in text
+    assert 'Route B is ineligible (contains a No Travel checkpoint)' in text
+
+
+def test_explanation_travel_time_tiebreak():
+    # All risk fields tie (all Low): travel time must be named as the
+    # deciding criterion, computed from the data.
+    faster = _summary('route-1', [LOW, LOW, LOW], duration=2400)
+    slower = _summary('route-2', [LOW, LOW, LOW], duration=2880)
+    recommended_id, text = recommend([faster, slower])
+    assert recommended_id == 'route-1'
+    assert 'Route A is recommended' in text
+    assert 'tie on Severe miles (0.00), High miles (0.00), average risk (0.00)' in text
+    assert 'Route A wins on shortest travel time (0h 40m vs Route B 0h 48m)' in text
 
 
 def test_explanation_single_route():
