@@ -27,7 +27,7 @@ Live tracker: Muse space "متابعة مشروع Spotter" (100 tasks, 001–100
 - 016 Data-flow design — Completed (docs/ARCHITECTURE.md)
 - 017 Env vars — Completed (.env.example, .gitignore covers .env/.venv/node_modules/dist; local .env created, gitignored)
 - 018 API contract — Completed (docs/API.md; stub POST /api/v1/plan/ validates input, returns 501, no fake data)
-- 019 CI & quality — Completed (ruff + pytest backend, oxlint + tsc frontend, .github/workflows/ci.yml; 3 backend tests pass)
+- 019 CI & quality — Completed locally (ruff + pytest backend, oxlint + tsc frontend, .github/workflows/ci.yml created; 3 backend tests pass). Note: pushing ci.yml is pending a GitHub token with `workflow` scope (`gh auth refresh -s workflow`)
 - 020 Initial connection — Completed (frontend fetches /api/v1/health/ via VITE_API_BASE_URL, shows status; CORS verified)
 
 ## Phases 3–10
