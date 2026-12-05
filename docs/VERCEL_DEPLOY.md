@@ -36,8 +36,11 @@ credit card**, and one deployment serves everything from this repo:
      it the app runs on the OSRM demo fallback (car profile, 1–2
      alternatives, honestly warned). Never commit the key.
 5. Click **Deploy**. First build installs Python deps from the
-   repo-root `requirements.txt` (which re-exports
-   `backend/requirements.txt`) and builds the frontend.
+   repo-root `requirements.txt` (a full copy of
+   `backend/requirements.txt` — Vercel's Python runtime rejects
+   `-r` include lines with `PYTHON_REQUIREMENTS_PARSE_ERROR`, so the
+   root file must list every pinned package itself; keep the two
+   files in sync) and builds the frontend.
 6. Open the assigned URL, e.g.
    `https://spotter-weather-routing.vercel.app`.
 
@@ -78,6 +81,7 @@ credit card**, and one deployment serves everything from this repo:
 
 - `vercel.json` — build/output/rewrites/function config.
 - `api/index.py` — WSGI entrypoint (`app`).
-- `requirements.txt` (root) — re-exports `backend/requirements.txt`.
+- `requirements.txt` (root) — full copy of `backend/requirements.txt`
+  (Vercel does not accept `-r` includes; keep the two in sync).
 - `backend/config/settings.py` — `_database_config()` handles
   `DATABASE_URL` / Vercel `/tmp` sqlite / local default.

@@ -1,4 +1,24 @@
-# Vercel's Python runtime installs dependencies from the repo-root
-# requirements.txt. The canonical pinned list lives in
-# backend/requirements.txt — keep this file as a re-export only.
--r backend/requirements.txt
+# Vercel's Python runtime installs dependencies from this repo-root
+# requirements.txt and does NOT support `-r` include lines, so this file
+# mirrors backend/requirements.txt in full. Keep the two in sync: whenever
+# backend/requirements.txt changes, copy the same pinned list here.
+asgiref==3.13.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+Django==5.2.20
+django-cors-headers==4.9.0
+djangorestframework==3.18.3
+gunicorn==27.0.1
+idna==3.21
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+Pygments==2.21.0
+pytest==9.2.0
+pytest-django==4.14.0
+python-dotenv==1.2.4
+requests==2.34.2
+ruff==0.17.6
+sqlparse==0.6.1
+urllib3==2.8.0
+whitenoise==6.12.0
