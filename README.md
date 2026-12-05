@@ -36,10 +36,11 @@ heatmap.
 
 ## Features
 
-- Trip input: origin/destination with geocode autocomplete
-  (debounced, abortable, city/state/country disambiguation),
-  departure date/time + IANA timezone, load weight, checkpoint
-  interval (10/25/50 mi).
+- Trip input: origin/destination with explicit place search
+  (Enter or Search button only — no autocomplete, per Nominatim's
+  public usage policy; abortable, city/state/country
+  disambiguation), departure date/time + IANA timezone, load
+  weight, checkpoint interval (10/25/50 mi).
 - Up to 3 real route options from a routing provider (OSRM demo by
   default; OpenRouteService truck profile with a free key).
   Shortfalls are warned, never fabricated.
@@ -59,8 +60,12 @@ heatmap.
   0–48 h forecast slider (49 preloaded frames, zero API calls on
   move, recommendation unaffected).
 - Honest states: loading (with cold-start explanation on free
-  hosting), partial-data coverage reporting, structured errors.
-  Responsive and keyboard-accessible; risk always labeled in text.
+  hosting), partial-data coverage reporting, structured errors,
+  and stale-result labeling — after input edits or a failed
+  replanning, the previous result is visibly marked "Previous
+  result — not recalculated for current inputs" (banner, map chip,
+  popups, badge). Responsive and keyboard-accessible; risk always
+  labeled in text.
 - Production-ready backend: env-driven settings, gunicorn +
   WhiteNoise, HTTPS/HSTS hardening, `check --deploy` clean,
   Deployed on Vercel Hobby (serverless Django + static frontend,
@@ -79,7 +84,7 @@ All risk logic lives in the backend (`backend/planner/risk/`);
 the frontend only renders results. Provider responses are
 normalized at the boundary, so providers can be swapped without
 touching risk logic. Details: `docs/ARCHITECTURE.md`,
-`docs/ALGORITHMS.md`, `docs/DECISIONS.md` (D1–D15).
+`docs/ALGORITHMS.md`, `docs/DECISIONS.md` (D1–D21).
 
 ## Tech stack (pinned versions)
 
@@ -88,7 +93,7 @@ touching risk logic. Details: `docs/ARCHITECTURE.md`,
   (see `backend/requirements.txt`)
 - Node v24.22.1, React 19.3.1, TypeScript 7.0.2, Vite 8.4.1,
   Leaflet 1.9.4, react-leaflet 5.0.0 (see `frontend/package.json`)
-- Tests/quality: pytest (168 tests), Ruff, oxlint, GitHub Actions CI (green)
+- Tests/quality: pytest (229 tests), Ruff, oxlint, frontend node test scripts (`npm test`), GitHub Actions CI (green)
 
 ## Run locally
 
@@ -282,11 +287,14 @@ and `VITE_API_BASE_URL`.
 
 ## Testing
 
-- Backend: 168 pytest tests (risk boundaries, sampling/ETA/timezones,
-  ranking, provider failures, security hardening) + Ruff.
+- Backend: 229 pytest tests (risk boundaries, sampling/ETA/timezones,
+  ranking, provider failures, security hardening, audit regressions
+  F01–F16) + Ruff.
   `cd backend && .venv/bin/python -m pytest -q`
-- Frontend: strict TypeScript build + oxlint.
-  `cd frontend && npm run lint && npm run build`
+- Frontend: strict TypeScript build + oxlint + node test scripts
+  (timezone formatting, stale-plan detection, search-result guard,
+  heatmap aggregation).
+  `cd frontend && npm run lint && npm test && npm run build`
 - CI: GitHub Actions runs both suites on every push/PR.
 - Live evidence: `docs/E2E_EVIDENCE.md`. Browser E2E gap is
   documented honestly there and in `docs/LIMITATIONS.md`.
@@ -312,7 +320,7 @@ slider. Out of scope: user accounts, payments, fleet management.
 
 - `docs/REQUIREMENTS.md` — official requirements
 - `docs/TRACEABILITY.md` — requirement → code → test matrix
-- `docs/DECISIONS.md` — engineering decisions D1–D15
+- `docs/DECISIONS.md` — engineering decisions D1–D21
 - `docs/ARCHITECTURE.md` — data flow and module responsibilities
 - `docs/API.md` — REST API contract with examples
 - `docs/ALGORITHMS.md` — sampling, ETA, risk, ranking, heatmap

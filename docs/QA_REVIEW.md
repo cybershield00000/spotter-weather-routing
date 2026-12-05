@@ -5,10 +5,26 @@ frontend (React/TS/Leaflet) + backend test coverage for tasks 075-078.
 Severity scale: Critical / High / Medium / Low. Critical and High
 findings were fixed before commit; Medium items fixed or documented.
 
+> **Correction (2026-12-05, post-audit):** this review's "no
+> Critical/High findings" conclusion was **wrong**. An independent
+> technical audit of commit `a330a5e` (findings F01–F16) proved
+> counterexamples this review missed — most seriously a missing
+> precipitation component becoming 0/Low (F01), pre-decision
+> rounding flipping classifications and rankings (F02), times
+> rendered in the device timezone instead of the trip timezone
+> (F03), and Unknown forecast hours indistinguishable from Low on
+> the heatmap (F11). All F01–F16 findings have since been fixed in
+> Batches A–C with regression tests; see the audit-fix summary in
+> `docs/DELIVERY.md` and decisions D16–D21 in `docs/DECISIONS.md`.
+> The original text below is kept for history and should be read
+> with this correction. Current totals: **229 backend pytest
+> tests**, frontend node test scripts (`npm test`), Ruff/oxlint
+> clean, production build green, CI green on main.
+
 ## Findings
 
 ### Critical / High
-- None found. No secrets in frontend code or bundle (verified by
+- None found *(superseded — see correction above)*. No secrets in frontend code or bundle (verified by
   grep), no risk computation in the frontend (backend-only per
   ARCHITECTURE.md), no fabricated routes/weather (shortfalls surface
   as warnings + Unknown checkpoints).
@@ -74,3 +90,10 @@ findings were fixed before commit; Medium items fixed or documented.
 
 Backend total after Phase 8: **154 pytest tests passing, ruff clean.**
 Frontend: `tsc` + Vite production build passing, oxlint clean.
+
+*(Post-audit update: 229 backend tests after Batches A–C, plus
+frontend node test scripts for timezone formatting, stale-plan
+detection, search-result guarding, and heatmap aggregation —
+`npm test` in `frontend/`, also run in CI. A real-browser pass is
+still owed before the Loom recording; no real-phone test has been
+run.)*

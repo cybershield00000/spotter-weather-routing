@@ -12,9 +12,13 @@ reports, or driver judgment.
   and it is a fair-use demo server, not production infrastructure.
   With a free OpenRouteService key in `.env` (task 022, owner
   action), routing switches to the `driving-hgv` truck profile.
-- **Alternatives are best-effort without the key.** Live checks
-  returned 1 route (Dallas→Houston) and 2 routes (LA→SF,
-  Dallas→Denver) instead of 3. Shortfalls are always warned in the
+- **Alternatives are provider-dependent.** Live checks returned 1
+  route (Dallas→Houston) and 2 routes (LA→SF, Dallas→Denver)
+  instead of 3; with the ORS key, long trips return 1 truck route
+  + OSRM supplementation because ORS caps alternatives at ~100 km
+  route distance (D15). Each route labels its provider and vehicle
+  profile; car-profile routes are not verified for truck
+  restrictions (D20). Shortfalls are always warned in the
   response; routes are never fabricated to reach 3.
 - **Load weight is cargo weight**, used only by the risk rules. It
   is not the vehicle's gross weight and is never sent to the
@@ -56,11 +60,19 @@ reports, or driver judgment.
 
 ## Heatmap
 
-- The heatmap is an **interpolated estimate along trip corridors**
-  only (radial blobs around checkpoint locations), not a full-area
-  forecast grid. Areas away from the routes show no data.
+- The heatmap shows **approximated corridor samples**: radial blobs
+  around real checkpoint locations along the trip corridors, not a
+  full-area forecast grid and not an interpolation between
+  checkpoints. Areas away from the routes show no data.
+- Samples at shared locations (routes overlapping) are aggregated
+  with a max rule before drawing (F14/D21), so color meaning does
+  not depend on how many routes pass a point or on draw order;
+  neighboring distinct checkpoints still blend visually, which is a
+  rendering estimate only.
 - Heatmap risk at a slider hour is display data; the
   recommendation always uses arrival-time (ETA-matched) risk.
+  Per-frame coverage is reported separately from ETA coverage, and
+  Unknown checkpoints render as gray "?" markers, never as Low.
 
 ## Hosting (Render free tier, when deployed by the owner)
 
@@ -80,10 +92,10 @@ reports, or driver judgment.
   external-API traffic; RouteShield bounds its provider calls
   (validation, caps, batching, caching) but a traffic spike could
   still trip this platform rule.
-- Worst-case plan latency: if providers stall, bounded retries can
-  make a single plan request take up to ~1 minute before returning
-  a structured error or Unknown-weather result (typical: ~5 s).
-  The frontend times out after 120 s with an explanatory message.
+- Worst-case plan latency: a single plan request is bounded by a
+  50 s end-to-end deadline (D17) before returning a structured
+  error or Unknown-weather result (typical: ~5 s). The frontend
+  times out after 120 s with an explanatory message.
 - Free-tier CPU/RAM (shared vCPU, 512 MB) limits concurrency;
   gunicorn runs 2 workers. This is assessment-scale capacity.
 
@@ -96,9 +108,13 @@ reports, or driver judgment.
   tile rendering, marker clicks, slider smoothness, real-device
   mobile layout — still needs a real-browser pass before the Loom
   recording.
-- **No frontend unit tests** (Vitest not set up). Frontend
-  correctness rests on strict TypeScript build, oxlint, and the
-  live API contract. Backend logic is covered by 168 pytest tests.
+- **Frontend tests are node scripts, not a full runner.** There is
+  no Vitest/Playwright setup; the audit regressions that are pure
+  logic (timezone formatting F03, stale-plan detection F12,
+  search-result guarding F13, heatmap aggregation F14) are covered
+  by plain Node test scripts in `frontend/tests/` (`npm test`,
+  also in CI). DOM/browser behavior itself is not covered by
+  automated tests. Backend logic is covered by 229 pytest tests.
 - Provider behavior is tested with fixtures/mocks plus live
   spot-checks; live weather values are time-dependent and cannot
   be regression-tested deterministically.
@@ -108,6 +124,22 @@ reports, or driver judgment.
   apply: ephemeral `/tmp` SQLite per instance (stateless flow),
   60 s function cap, cold starts after idle. The real-browser
   pass above is still owed.
+- **No real-phone test has been run.** Mobile layout (stacked
+  column, 55svh map) is verified by CSS/code inspection only.
+- **Geocoding rate control is per-instance (F07/D19).** Explicit
+  search + caching + a per-instance limiter bound each serverless
+  instance's Nominatim traffic, but instances do not share memory,
+  so a global 1 request/second aggregate across instances is not
+  enforced. Assessment-scale traffic makes this acceptable; it is
+  not claimed solved.
+- **Three-alternative evidence is mocked-fixture** (see
+  `docs/E2E_EVIDENCE.md`): live long trips return 1–2 routes (ORS
+  alternatives cap ~100 km; OSRM best-effort) with honest
+  warnings. No live three-route capture exists yet.
+- **Budgets are enforced, not unlimited:** one plan request has a
+  50 s end-to-end deadline (2 s reserve, D17) and a 4,000,000-byte
+  response budget (D18); trips that exceed them fail loudly with a
+  structured error instead of silently dropping checkpoints.
 
 ## Product scope
 

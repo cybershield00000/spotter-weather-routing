@@ -260,6 +260,9 @@ for validation). Stack traces are never returned.
 | Status | Code | When |
 |---|---|---|
 | 400 | `validation_error` | Missing/invalid fields (per-field messages) |
+| 400 | `parse_error` | Malformed JSON body (F15; DRF status preserved, planning never runs) |
+| 413 | `request_too_large` | Request body over the 1 MiB limit (F15; planning never runs) |
+| 415 | `unsupported_media_type` | Non-JSON/form content type, e.g. XML (F15; planning never runs) |
 | 400 | `too_many_checkpoints` | Route would exceed the per-route checkpoint cap (500); use a larger interval — checkpoints are never silently reduced |
 | 400 | `response_too_large` | Response would exceed the 4,000,000-byte budget (F09); use a larger interval — checkpoints are never silently dropped |
 | 404 | `no_route_found` / `place_not_found` | Provider returned no route, or a place name matched nothing |
@@ -268,7 +271,7 @@ for validation). Stack traces are never returned.
 | 502 | `auth_failed` | Routing provider rejected the API key (401/403) |
 | 502 | `provider_error` | Other routing provider failure (bad response, unreachable) |
 | 502 | `geocoding_error` | Other geocoding provider failure (bad response, unreachable) |
-| 500 | `internal_error` | Unexpected server error (no details leaked) |
+| 500 | `internal_error` | Unexpected server error (includes `request_id` for log correlation; no details or payload leaked) |
 
 Incomplete forecast is deliberately NOT an HTTP error: the plan
 request succeeds with Unknown checkpoints, coverage reporting, and

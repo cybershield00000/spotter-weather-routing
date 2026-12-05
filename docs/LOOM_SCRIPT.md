@@ -28,10 +28,11 @@ Show: the app's initial screen (empty map + form).
 
 Use Scenario A from `docs/DEMO.md` (Dallas, TX → Denver, CO).
 
-> "Let me plan a trip. Origin Dallas, Texas — the autocomplete
-> shows candidates with state and country so I pick the right
-> Dallas. Destination Denver, Colorado. Departure tomorrow at
-> 8 AM Central, load 20,000 pounds, checkpoints every 50 miles.
+> "Let me plan a trip. Origin Dallas, Texas — I press Search and
+> pick the right Dallas from the candidates with state and country
+> (search is explicit, not autocomplete, to respect the geocoder's
+> usage policy). Destination Denver, Colorado. Departure tomorrow
+> at 8 AM Central, load 20,000 pounds, checkpoints every 50 miles.
 > Find Safest Route."
 
 While it loads:
@@ -114,12 +115,13 @@ Show: repo tree (GitHub or editor), `docs/ARCHITECTURE.md` flow.
 
 Show: terminal test run (or CI green check), `docs/E2E_EVIDENCE.md`.
 
-> "The backend has 168 pytest tests: every official threshold
+> "The backend has 229 pytest tests: every official threshold
 > boundary, checkpoint sampling, timezone and DST handling,
 > ranking tie-breaks, provider failures like timeouts and rate
-> limits. Ruff, TypeScript, and the production build are green in
-> CI. I verified the full pipeline live against the real providers
-> — the evidence file shows the actual runs."
+> limits, plus regressions from an independent audit. Ruff,
+> TypeScript, frontend node tests, and the production build are
+> green in CI. I verified the full pipeline live against the real
+> providers — the evidence file shows the actual runs."
 
 > "The app is deployed live on Vercel's free Hobby plan: the
 > Django backend runs as a serverless function and the React

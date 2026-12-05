@@ -131,6 +131,40 @@ Backend status after Phase 6: 150 pytest tests passing, ruff clean.
 Backend status: 168 pytest tests passing (164 at Phase 9 + 4 ORS-alternatives tests), ruff clean.
 Frontend: oxlint clean, production build passing.
 
+## Post-audit fixes (F01–F16) — 2026-12-05
+
+An independent technical audit of commit `a330a5e` found 16 issues
+(F01–F16) that the Phase 8 QA review had missed (see the correction
+in `docs/QA_REVIEW.md`). All were fixed in three batches, each with
+regression tests; decisions D16–D21 in `docs/DECISIONS.md`,
+per-finding evidence in `docs/DELIVERY.md`:
+
+- Batch A (decision correctness): F01 missing precipitation
+  component ⇒ Unknown; F02 full precision through
+  classification/ranking (display-only rounding); F03 trip timezone
+  in all displays; F11 per-frame coverage + Unknown heatmap markers.
+- Batch B (routing/provider reliability): F04 per-route
+  provenance + weather-comparison wording; F05 ORS error-2004
+  single-HGV retry + mocked 3-alternative evidence; F06
+  resampled-geometry dedupe; F07 explicit place search (supersedes
+  task 064's debounced autocomplete) + cache + per-instance rate
+  control; F08 50 s end-to-end deadline + honest Retry-After;
+  F09 normalized payload + 4,000,000-byte budget; F10 partial
+  weather batches preserved.
+- Batch C (UI/API/delivery): F12 stale-result labeling bound to
+  submitted inputs; F13 viewport-bounded desktop layout +
+  `invalidateSize()` on resize + search invalidation on
+  blur/select/submit; F14 heatmap per-location max aggregation;
+  F15 DRF HTTP statuses preserved (400/415/413, 500 + request_id);
+  F16 docs/evidence alignment (this update).
+
+Current status after Batch C: **229 backend pytest tests passing**,
+ruff clean; frontend oxlint clean, node test scripts passing
+(`npm test`, in CI), production build green; CI green on main.
+Still owed (owner actions, unchanged): real-browser pass, Loom
+recording (096/100), assessor repo access, submission (100).
+No real-phone test has been run.
+
 ## Time log
 - 2026-12-05: Phase 1 docs & environment check (session 1)
 - 2026-12-05: Phase 2 backend/frontend foundation (session 2)
@@ -143,3 +177,4 @@ Frontend: oxlint clean, production build passing.
 - 2026-12-05: Phase 9 security + production prep (session 7)
 - 2026-12-05: Phase 10 docs + delivery prep (session 7; clean-room 098 passed with owner approval)
 - 2026-12-05: Deployment + ORS key + live fixes (Vercel live, 022/087/088/090 done; ORS host migration + alternatives cap fix, D15)
+- 2026-12-05: Audit fixes F01–F16 (Batches A–C: decision correctness, routing/provider reliability, UI/API/docs; 229 backend tests + frontend node tests)

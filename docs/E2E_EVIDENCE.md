@@ -5,7 +5,8 @@ Django test client against real providers (Nominatim geocoding,
 OSRM demo routing, Open-Meteo weather). No secrets, no API keys
 (OSRM/Open-Meteo/Nominatim need none). Date: 2026-12-05.
 These were LIVE network calls, not mocks; mocked coverage lives in
-`backend/tests/` (154 tests after Phase 8).
+`backend/tests/` (154 tests after Phase 8; 229 after the F01–F16
+audit fixes — see the Batch C evidence section below).
 
 ## Task 079 — browser E2E: honest status (2026-12-05)
 
@@ -116,6 +117,37 @@ OSRM alternatives are best-effort. A live short-trip (<100 km)
 three-alternative capture has **not** been run; the mocked
 fixtures above are the current evidence for the 3-route code path,
 and fewer-route output remains honest and warned.
+
+## Batch C evidence (F12–F15, 2026-12-05)
+
+Automated, local evidence only — **no live browser and no real
+phone were used**; nothing here claims otherwise.
+
+- **F15 (backend, APIClient):** `tests/test_batch_c_http_errors.py`
+  — malformed JSON → 400, XML content type → 415, >1 MiB body →
+  413 `request_too_large`, unexpected error → 500 `internal_error`
+  with `request_id` and no leaked payload/traceback; `plan_trip`
+  asserted not called for the three client-error cases. These
+  tests failed (all 500s) before the fix and pass after.
+- **F12 (frontend logic):** `frontend/tests/stale-plan.test.mjs`
+  — the staleness predicate flips on load/destination/departure/
+  interval/timezone changes and stays fresh for identical inputs.
+  The banner/chip/popup/badge rendering itself is verified by
+  TypeScript build + code inspection, not by a browser.
+- **F13 (frontend logic):** `frontend/tests/search-guard.test.mjs`
+  — delayed-promise simulation: results after blur or selection
+  are dropped, only the latest request is accepted, refocus does
+  not resurrect an invalidated request. The viewport-bounded
+  desktop layout and `ResizeObserver` → `invalidateSize()` wiring
+  are verified by build + code inspection; no narrow-viewport or
+  real-device run is claimed.
+- **F14 (frontend logic):** `frontend/tests/heatmap-aggregate.test.mjs`
+  — reorder and route-duplication invariance, max rule, Unknown
+  handling, threshold normalization.
+- Suite totals after Batch C: **229 backend pytest tests** (was
+  225 before F15), Ruff clean; frontend `npm test` (4 node
+  scripts), oxlint clean, production build green. CI runs both
+  suites plus the frontend node tests on every push.
 
 ## Honest limits observed
 

@@ -252,3 +252,97 @@ Each decision: problem, options, chosen approach, reason.
   path, and the ORS-failure → OSRM fallback are unchanged.
 - Reason: the assessment needs up to 3 options for long trips; the
   truck-profile route stays primary and nothing is fabricated.
+
+## D16. Full precision through the decision pipeline; missing component = Unknown (audit F01/F02, Batch A)
+- Decision: weather values keep full numeric precision through
+  classification, risk-mile aggregation, eligibility, and the
+  lexicographic ranking; rounding happens only when formatting
+  display values. A missing rain/showers component makes the summed
+  precipitation Unknown (never silently zero) — a component is
+  replaced by zero only if the provider contract proves "absent"
+  means zero, which Open-Meteo does not.
+- Reason: pre-decision rounding flipped boundary classifications
+  (rain 1.00004 → Severe instead of No Travel) and ranking ties;
+  a missing precipitation component produced Low + a
+  recommendation from data that never arrived.
+
+## D17. End-to-end request deadline + honest Retry-After (audit F08, Batch B)
+- Decision: one monotonic deadline per plan request
+  (`PLAN_DEADLINE_SECONDS`, default 50 s — safely under the 60 s
+  Vercel function cap — with a 2 s reserve for serialization/error
+  responses), propagated through geocoding, routing, fallback, and
+  weather. Every attempt timeout and backoff is bounded by the
+  remaining budget. `Retry-After` (seconds and HTTP-date forms) is
+  honored: if it exceeds the remaining budget the request returns a
+  retryable structured error carrying `retry_after_seconds` instead
+  of retrying early; negative/nonfinite/invalid delays are rejected.
+- Reason: unbounded per-provider retries could consume ~123 s of
+  routing alone — past the hosting limit — and capped Retry-After
+  handling retried rate-limited providers after 2 s regardless.
+
+## D18. Normalized forecast payload + response byte budget (audit F09, Batch B)
+- Decision: checkpoint locations/metadata are sent once
+  (`forecast_locations`); the 49 frames carry compact numeric value
+  arrays aligned by index (`forecast_value_fields` legend), with
+  per-frame coverage. Production serialization is checked against
+  a documented budget of 4,000,000 bytes (`PLAN_MAX_RESPONSE_BYTES`),
+  safely under Vercel's 4.5 MB response limit; over-budget requests
+  fail loudly with `response_too_large` — risk checkpoints are
+  never silently dropped to fit.
+- Reason: repeating full per-point objects across 49 frames
+  generated >5.6 MB responses for in-cap trips, which the hosting
+  platform would reject.
+
+## D19. Explicit place search, no autocomplete (audit F07, Batch B)
+- Decision: the place inputs never search while typing. A lookup
+  runs only on Enter or the Search button; results are cached and
+  rate-controlled server-side. The rate limiter is per-instance
+  (serverless instances do not share memory), so it bounds each
+  instance's Nominatim traffic but cannot enforce a global
+  1 request/second aggregate across instances — documented as a
+  remaining limitation rather than claimed solved.
+- Reason: Nominatim's public usage policy prohibits autocomplete
+  against the public endpoint and caps aggregate application
+  traffic at 1 request/second; debounced typing searches violated
+  both conditions.
+
+## D20. Per-route provenance and recommendation wording (audit F04, Batch B)
+- Decision: every route carries `provider`, `vehicle_profile`,
+  `timing_is_estimate`, and `limitations`, shown on its card and
+  popups; `data_sources.routing` lists every provider actually
+  used. When car-profile (OSRM) routes are compared alongside
+  truck-profile (ORS `driving-hgv`) routes, the recommendation is
+  a *weather* comparison: a car route is never presented as
+  verified for truck height/weight/legal restrictions.
+- Reason: mixing vehicle models in one ranking without per-route
+  identity made "safest route" claim more than the data supports.
+
+## D21. Batch C UI/API honesty rules (audit F12–F15)
+- Decision (F12): a plan result is bound to a snapshot of its
+  submitted inputs. After input edits, a pending request, or a
+  failed replanning, the previous result remains visible but is
+  labeled "Previous result — not recalculated for current inputs"
+  (sidebar banner, map chip, popups, Recommended badge).
+- Decision (F13): on desktop the app area is bounded to the
+  viewport height with an independently scrolling sidebar; the map
+  calls `invalidateSize()` on container resize (ResizeObserver).
+  Place searches are invalidated on blur-outside, selection, and
+  submit, and results are accepted only while the field is focused
+  and the request is current — a delayed response never reopens
+  the suggestion list. Mobile keeps a deliberate stacked layout;
+  no real-phone test is claimed.
+- Decision (F14): heatmap samples are aggregated per location
+  before drawing with a max rule (known beats Unknown), so
+  reordering points or duplicating a route cannot change the color
+  meaning at a location. The heatmap is described as approximated
+  corridor samples, not an interpolated forecast.
+- Decision (F15): DRF client errors keep their status codes in the
+  API error format (malformed JSON 400, unsupported media 415);
+  bodies over the kept 1 MiB limit return explicit 413
+  `request_too_large`; unexpected errors return 500
+  `internal_error` with a `request_id` and are logged without the
+  request payload.
+- Reason: an unlabeled stale recommendation, a layout that pushed
+  the map off-screen, order-dependent heat colors, and client
+  errors masquerading as server errors all mislead the user about
+  what the app actually computed.

@@ -13,7 +13,7 @@ Report date: 2026-12-05. Status values: Verified / Pending / Blocked.
 | Health Check | Verified (hosted) | `GET https://spotter-weather-routing-rho.vercel.app/api/v1/health/` → `{"status":"ok"}` verified live 2026-12-05 (also verified locally under gunicorn) |
 | Loom Video | Pending (owner action) | Script ready (`docs/LOOM_SCRIPT.md`); owner records in their own voice (task 096) |
 | Final Commit SHA | Verified | See `git log` on GitHub for the current tip SHA (deployment + ORS fixes after `69df2f4`: `bd6f7c3`, `7e5cee5`, `fa863b6`, `c807c64`, `a330a5e`, plus docs/fix commits) |
-| Automated Tests | Verified | Backend 168 pytest passed, Ruff clean; frontend oxlint clean, `tsc` + Vite production build passes; GitHub Actions CI green on main (verified 2026-12-05) |
+| Automated Tests | Verified | Backend 229 pytest passed, Ruff clean; frontend oxlint clean, node test scripts pass (`npm test`), `tsc` + Vite production build passes; GitHub Actions CI green on main (latest runs verified 2026-12-05) |
 | Live Integration Test | Verified | Real provider runs (OSRM/Nominatim/Open-Meteo): Dallas→Houston, LA→SF, Dallas→Denver — see `docs/E2E_EVIDENCE.md` |
 | Clean-room Restart Test (098) | Passed — 2026-12-05 | Owner approved running the test despite the execution-risk flag. Fresh clone at commit `1467e40`: backend venv + install + migrations OK, **164 pytest passed**, ruff clean, frontend `npm ci` + production build OK, `GET /api/v1/health/` returned `{"status":"ok"}`, live `POST /api/v1/plan/` Dallas→Houston returned HTTP 200 with 1 real route (238.48 mi, 11 checkpoints, OSRM); weather provider was rate-limited at that moment and honestly reported Unknown (no fabrication). Temp clone removed after the test |
 | Known Limitations | Verified (documented) | `docs/LIMITATIONS.md` |
@@ -32,10 +32,13 @@ Report date: 2026-12-05. Status values: Verified / Pending / Blocked.
   lexicographic recommendation with eligibility policies,
   structured errors, bounded retries/timeouts, 500-checkpoint cap.
 - **Frontend (React 19 + TypeScript + Leaflet):** trip form with
-  geocode autocomplete, interactive map with real route polylines
-  and risk-colored checkpoints + popups, route comparison cards,
-  canvas weather heatmap, 0–48 h forecast slider (49 preloaded
-  frames), responsive/accessible UI, cold-start waiting states.
+  explicit place search (Enter/Search button — no autocomplete, per
+  Nominatim policy, D19), interactive map with real route polylines
+  and risk-colored checkpoints + popups, route comparison cards
+  with per-route provenance, canvas weather heatmap (aggregated
+  corridor samples, D21), 0–48 h forecast slider (49 preloaded
+  frames), stale-result labeling (F12), responsive/accessible UI,
+  cold-start waiting states.
 - **Production prep (Phase 9):** env-driven CORS/CSRF origins,
   request-size limits, HTTPS/HSTS hardening, secret-key fail-loud
   guard, WhiteNoise, `check --deploy` clean, gunicorn smoke-tested,
@@ -56,11 +59,44 @@ live API + production preview, real-browser pass still pending).
 R10 (hosted app) is live on Vercel; R11 (Loom) script is ready
 and recording is the owner's (part of task 100). R12 (budget) tracked in `TASKS.md`.
 
-Test evidence: 168 backend tests (threshold boundaries, sampling,
-timezones/DST, ranking, provider failures, security), frontend
-build+lint green, live E2E runs in `docs/E2E_EVIDENCE.md`, QA
-review in `docs/QA_REVIEW.md`, security review + secret scan in
-`docs/SECURITY.md`.
+Test evidence: 229 backend tests (threshold boundaries, sampling,
+timezones/DST, ranking, provider failures, security, audit
+regressions F01–F16), frontend build+lint+node tests green, live
+E2E runs in `docs/E2E_EVIDENCE.md`, QA review in
+`docs/QA_REVIEW.md` (see its post-audit correction), security
+review + secret scan in `docs/SECURITY.md`.
+
+## Audit-fix summary (F01–F16, 2026-12-05)
+
+An independent technical audit of commit `a330a5e` produced 16
+findings; all were fixed in three batches with regression tests.
+Decisions: `docs/DECISIONS.md` D16–D21.
+
+| Finding | Fix | Evidence |
+|---|---|---|
+| F01 Missing precipitation component → 0/Low | Missing component ⇒ Unknown end-to-end | `tests/test_batch_a_regressions.py` |
+| F02 Rounding before decisions | Full precision through classification/ranking; display-only rounding (D16) | `tests/test_batch_a_regressions.py` |
+| F03 Device timezone in displays | Trip timezone passed to all formatters; tz label shown | `frontend/tests/format-timezone.test.mjs` |
+| F04 Mixed truck/car profiles unlabeled | Per-route provider/profile/timing/limitations; weather-comparison wording (D20) | `tests/test_batch_b_routing.py`, cards/popups |
+| F05 Three alternatives unproven; ORS fallback | Error-2004 single-HGV retry; mocked 3-alternative E2E (live long trips still 1–2 routes, honestly warned) | `tests/test_batch_b_routing.py`, `docs/E2E_EVIDENCE.md` |
+| F06 Fragile route dedupe | Resampled-geometry comparison with tolerance | `tests/test_batch_b_routing.py` |
+| F07 Nominatim autocomplete policy | Explicit search only + cache + per-instance rate control (D19) | `tests/test_batch_b_reliability.py`, `PlaceInput.tsx` |
+| F08 Unbounded retries/deadline | 50 s monotonic deadline (2 s reserve), Retry-After honored (D17) | `tests/test_batch_b_reliability.py` |
+| F09 Response over hosting limit | Normalized payload + 4,000,000-byte budget, loud failure (D18) | `tests/test_batch_b_payload.py` |
+| F10 One failed weather batch discards all | Partial results kept; only failed locations Unknown | `tests/test_batch_b_reliability.py` |
+| F11 Unknown vs Low indistinguishable | Per-frame coverage; gray "?" Unknown markers; ETA vs displayed-hour coverage labeled | Backend frames + `ForecastStrip.tsx`/`HeatmapLayer.tsx` |
+| F12 Stale results unlabeled | Input-snapshot binding; "Previous result" banner/chip/popups/badge (D21) | `frontend/tests/stale-plan.test.mjs` |
+| F13 Layout stretch + late search results | Viewport-bounded desktop layout, `invalidateSize()` on resize; search invalidation on blur/select/submit (D21) | `frontend/tests/search-guard.test.mjs`, CSS/code inspection — **no real-phone test** |
+| F14 Heatmap order/duplication dependence | Per-location aggregation, max rule, "approximated corridor samples" wording (D21) | `frontend/tests/heatmap-aggregate.test.mjs` |
+| F15 Client errors → HTTP 500 | DRF statuses preserved (400/415), explicit 413, 500 + `request_id` (D21) | `tests/test_batch_c_http_errors.py` |
+| F16 Docs/evidence overstated | This summary; README/TASKS/TRACEABILITY/QA/LIMITATIONS/E2E/DECISIONS/API aligned to the deployed revision | This file set |
+
+Remaining honest limitations after the fixes: no real-phone test;
+the F07 rate limiter is per-instance on serverless; three-alternative
+evidence is mocked-fixture (live long trips return 1–2 routes);
+a real-browser pass is still owed before the Loom recording. The
+Loom recording and assessor repo access remain owner actions —
+neither is claimed done.
 
 ## Task status 081–100 (Phase 9–10)
 
@@ -109,7 +145,7 @@ cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 cd ../frontend && npm ci && npm run lint && npm run build
 ```
 
-Expected: 168 tests pass (current suite), lint/build green, health returns
+Expected: 229 tests pass (current suite), lint/build green, health returns
 `{"status":"ok"}`. Any failure = fix in the main repo, push, and
 re-run from a fresh clone. Never commit the temp `.env`.
 
