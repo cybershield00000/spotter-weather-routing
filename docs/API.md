@@ -4,6 +4,24 @@ Base path: `/api/v1/`. All bodies are JSON. Errors are structured:
 `{"error": {"code": "<code>", "message": "<text>"}}` or, for validation,
 `{"error": {"code": "validation_error", "fields": {"<field>": "<msg>"}}}`.
 
+Verified against the implementation on 2026-12-05 (Phase 9).
+Local base URL: `http://localhost:8000`. Hosted base URL: the
+Render backend URL once deployed by the owner (see README
+"Deployment"); the frontend reads it from `VITE_API_BASE_URL` at
+build time. No authentication is required; no API keys appear in
+requests or responses. Request bodies are capped at 1 MB
+(`DATA_UPLOAD_MAX_MEMORY_SIZE`).
+
+Quick calls:
+
+```bash
+curl http://localhost:8000/api/v1/health/
+curl "http://localhost:8000/api/v1/geocode/?q=Dallas"
+curl -X POST http://localhost:8000/api/v1/plan/ \
+  -H "Content-Type: application/json" \
+  -d '{"origin":"Dallas, TX","destination":"Denver, CO","departure_at":"2026-12-06T08:00:00","departure_timezone":"America/Chicago","load_lb":20000,"sampling_interval_miles":50}'
+```
+
 ## GET /api/v1/health/
 
 Liveness probe.
@@ -17,13 +35,18 @@ Response `200`:
 ## GET /api/v1/geocode/?q=Dallas
 
 Candidate places for a text query (Nominatim/OpenStreetMap), so the
-user can pick the right city when names collide.
+user can pick the right city when names collide. `q` is required
+and capped at 200 characters.
 
 Response `200`:
 
 ```json
 {"query": "Dallas", "candidates": [{"name": "Dallas, Dallas County, Texas, United States", "city": "Dallas", "state": "Texas", "country": "United States", "lat": 32.7762719, "lon": -96.7968559}]}
 ```
+
+Errors: `400 validation_error` (missing/overlong `q`); `502` with
+code `provider_timeout`, `rate_limited`, or `geocoding_error` when
+the geocoding provider fails.
 
 ## POST /api/v1/plan/
 
@@ -34,12 +57,16 @@ risk, and recommend the safest route.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `origin` | string or `{lat, lon}` | yes | Place name (geocoded by backend) or explicit coordinates |
-| `destination` | string or `{lat, lon}` | yes | Place name or explicit coordinates |
+| `origin` | string or `{lat, lon}` | yes | Place name (geocoded by backend, max 200 chars) or explicit coordinates (lat −90…90, lon −180…180) |
+| `destination` | string or `{lat, lon}` | yes | Place name (max 200 chars) or explicit coordinates |
 | `departure_at` | string (ISO 8601) | yes | Departure date/time; offset-aware or naive (see `departure_timezone`) |
 | `departure_timezone` | string (IANA name) | no | Interprets a naive `departure_at` and drives `*_local` display fields; invalid names → 400. Computation is always UTC |
-| `load_lb` | number | yes | Load weight in pounds, > 0 |
+| `load_lb` | number | yes | Load weight in pounds, finite and > 0 (`NaN`/`Infinity` rejected) |
 | `sampling_interval_miles` | number | no (default 25) | One of 10, 25, 50 |
+
+Unknown extra fields are ignored. The server never fetches
+user-supplied URLs; outbound calls go only to the fixed provider
+base URLs (see `docs/SECURITY.md`).
 
 Example:
 
@@ -115,6 +142,54 @@ hour, so the Phase 7 slider/heatmap needs no further API calls.
 Frame risk is display data only; the recommendation always uses
 ETA-matched checkpoint risk, never slider-hour risk.
 
+Trimmed response excerpt (geometry/checkpoints/frames elided;
+values from the verified Dallas→Denver live run shape):
+
+```json
+{
+  "request_id": "9f2c…",
+  "origin": {"name": "Dallas, Dallas County, Texas, United States", "lat": 32.7762719, "lon": -96.7968559},
+  "destination": {"name": "Denver, Colorado, United States", "lat": 39.7392364, "lon": -104.984862},
+  "departure_at": "2026-12-06T14:00:00+00:00",
+  "departure_at_local": "2026-12-06T08:00:00-06:00",
+  "departure_timezone": "America/Chicago",
+  "load_lb": 20000,
+  "sampling_interval_miles": 50,
+  "routes": [{
+    "id": "route-1",
+    "geometry": [[32.7767, -96.797], "…"],
+    "distance_miles": 795.12,
+    "duration_seconds": 51480.0,
+    "eta": "2026-12-07T04:18:00+00:00",
+    "eta_local": "2026-12-06T22:18:00-06:00",
+    "provider": "osrm",
+    "timing_is_estimate": true,
+    "limitations": ["OSRM public demo: car profile only; …"],
+    "checkpoints": [{
+      "distance_miles": 0.0, "lat": 32.7767, "lon": -96.797,
+      "eta": "2026-12-06T14:00:00+00:00", "eta_local": "2026-12-06T08:00:00-06:00",
+      "weather": {"wind_mph": 12.05, "wind_gusts_mph": 23.4, "rain_in_hr": 0.0, "snow_in_hr": 0.0, "weather_code": 2},
+      "weather_unknown": false,
+      "risk": {"level": "low", "score": 0, "reasons": ["Wind 12.05 mph is Low.", "…"]}
+    }],
+    "weather_coverage": {"known": 17, "total": 17, "ratio": 1.0},
+    "risk_miles": {"low": 795.12, "moderate": 0.0, "high": 0.0, "severe": 0.0, "no_travel": 0.0, "unknown": 0.0},
+    "average_risk": 0.19,
+    "average_risk_known_miles": 795.12,
+    "average_risk_coverage_ratio": 1.0,
+    "eligible": true,
+    "eligibility_reasons": []
+  }],
+  "recommended_route_id": "route-2",
+  "recommendation_reason": "Route route-2 is recommended: 0.00 severe miles, …",
+  "forecast_reference_time": "2026-12-06T14:00:00+00:00",
+  "forecast_frames": [{"hour_offset": 0, "time": "…", "time_local": "…", "points": ["…"]}],
+  "weather_coverage": {"known": 36, "total": 36, "ratio": 1.0},
+  "warnings": ["Routing provider returned 2 distinct route(s); 3 requested. …"],
+  "data_sources": {"routing": "osrm", "geocoding": "nominatim", "weather": "open-meteo"}
+}
+```
+
 Recommendation (Phase 6): eligible routes are ranked
 lexicographically — fewest Severe miles, then fewest High miles,
 then lowest average risk, then shortest travel time.
@@ -142,20 +217,24 @@ for validation). Stack traces are never returned.
 | 502 | `provider_timeout` | Routing/geocoding provider timed out (after limited retries) |
 | 502 | `rate_limited` | Provider rate limit (after limited retries respecting `Retry-After`) |
 | 502 | `auth_failed` | Routing provider rejected the API key (401/403) |
-| 502 | `provider_error` | Other routing/geocoding provider failure |
+| 502 | `provider_error` | Other routing provider failure (bad response, unreachable) |
+| 502 | `geocoding_error` | Other geocoding provider failure (bad response, unreachable) |
 | 500 | `internal_error` | Unexpected server error (no details leaked) |
 
 Incomplete forecast is deliberately NOT an HTTP error: the plan
 request succeeds with Unknown checkpoints, coverage reporting, and
 the affected routes marked ineligible (D4).
 
-Phase 6 status: `POST /api/v1/plan/` runs the full pipeline —
-geocode, real routes (OSRM demo by default; OpenRouteService
-`driving-hgv` when `ROUTING_API_KEY` is set), checkpoint sampling
-every 10/25/50 miles with ETAs, ETA-matched Open-Meteo weather plus
-49 forecast frames, pure-function risk scoring (official thresholds
-+ load rules), and lexicographic recommendation. Routes and weather
-are never fabricated: provider shortfalls and missing forecasts
-surface as warnings and Unknown checkpoints. Per-point ETAs are
-estimated proportionally to distance (`timing_is_estimate: true`).
-Live end-to-end evidence: docs/E2E_EVIDENCE.md.
+Status (verified Phase 9, 2026-12-05): `POST /api/v1/plan/` runs
+the full pipeline — geocode, real routes (OSRM demo by default;
+OpenRouteService `driving-hgv` when `ROUTING_API_KEY` is set),
+checkpoint sampling every 10/25/50 miles with ETAs, ETA-matched
+Open-Meteo weather plus 49 forecast frames, pure-function risk
+scoring (official thresholds + load rules), and lexicographic
+recommendation. Routes and weather are never fabricated: provider
+shortfalls and missing forecasts surface as warnings and Unknown
+checkpoints. Per-point ETAs are estimated proportionally to
+distance (`timing_is_estimate: true`). Live end-to-end evidence:
+docs/E2E_EVIDENCE.md. Algorithms: docs/ALGORITHMS.md. Production
+behavior (CORS, HTTPS, cold starts): docs/SECURITY.md, README
+"Deployment".

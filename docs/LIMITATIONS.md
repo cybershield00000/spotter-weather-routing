@@ -1,0 +1,118 @@
+# Known Limitations — RouteShield
+
+Honest limits of the current implementation. RouteShield is a
+decision-support tool: it is **not** a guarantee of safe travel and
+not a substitute for official weather warnings, road-condition
+reports, or driver judgment.
+
+## Routing
+
+- **OSRM public demo is the no-key default.** It uses a *car*
+  profile: truck height/weight restrictions are **not** enforced,
+  and it is a fair-use demo server, not production infrastructure.
+  With a free OpenRouteService key in `.env` (task 022, owner
+  action), routing switches to the `driving-hgv` truck profile.
+- **Alternatives are best-effort without the key.** Live checks
+  returned 1 route (Dallas→Houston) and 2 routes (LA→SF,
+  Dallas→Denver) instead of 3. Shortfalls are always warned in the
+  response; routes are never fabricated to reach 3.
+- **Load weight is cargo weight**, used only by the risk rules. It
+  is not the vehicle's gross weight and is never sent to the
+  routing provider as a vehicle constraint. Truck dimensions
+  (height, axle weight, hazmat) are not modeled.
+- **Per-point ETAs are proportional estimates** (`timing_is_estimate:
+  true`): neither provider returns per-geometry-point travel times
+  in the responses consumed, so arrival times assume constant
+  average speed along the route. Traffic, stops, and speed-limit
+  variation are not modeled.
+- Cumulative distance is haversine along the returned polyline;
+  the provider's road-network total is authoritative and can differ
+  slightly (checkpoint distances are scaled to the provider total).
+
+## Weather and risk
+
+- **Forecast accuracy is Open-Meteo's.** RouteShield verifies
+  internal consistency (thresholds, sums, ranking), not forecast
+  correctness. Forecasts change between runs.
+- **Sampling granularity:** risk between checkpoints is estimated
+  by the higher-endpoint segment rule. At a 50-mile interval, a
+  localized storm cell between checkpoints can be missed or
+  over-extended. Finer intervals (10 mi) reduce this at the cost
+  of more weather data (capped at 500 checkpoints/route).
+- **Weather is matched at hourly resolution** (interpolated wind,
+  preceding-hour rain/snow accumulations). Sub-hourly extremes are
+  smoothed away.
+- **Unknown is conservative by design:** any missing wind/rain/snow
+  value makes the checkpoint Unknown and the route ineligible.
+  Provider outages therefore produce "no safe recommendation"
+  rather than a best guess. Departures in the past or beyond the
+  forecast horizon yield Unknown checkpoints for the same reason.
+- Boundary interpretation of Spotter's overlapping table ranges
+  (higher category wins at exact boundaries; Severe tops inclusive)
+  is a documented decision (D1), not an official clarification.
+- The No Travel / incomplete-data eligibility policy (D3/D4) is a
+  precautionary decision: the official ranking order does not
+  specify where No Travel sits.
+
+## Heatmap
+
+- The heatmap is an **interpolated estimate along trip corridors**
+  only (radial blobs around checkpoint locations), not a full-area
+  forecast grid. Areas away from the routes show no data.
+- Heatmap risk at a slider hour is display data; the
+  recommendation always uses arrival-time (ETA-matched) risk.
+
+## Hosting (Render free tier, when deployed by the owner)
+
+- **Cold starts:** the free backend spins down after 15 idle
+  minutes; the next request takes about a minute. The UI explains
+  this while waiting, but first-load latency is inherent to the
+  free tier. No keep-alive tricks are used.
+- **Ephemeral filesystem:** the SQLite database resets on
+  redeploy/spin-down. Planning is stateless and stores no user
+  data, so nothing is lost functionally — but there is also no
+  persistence for future features (accounts, history) without a
+  managed database.
+- **750 free instance hours/month** per workspace, plus workspace
+  bandwidth/build-minute allowances; exceeding them without a
+  payment method suspends free services for the month.
+- Render may suspend free services that initiate uncommonly high
+  external-API traffic; RouteShield bounds its provider calls
+  (validation, caps, batching, caching) but a traffic spike could
+  still trip this platform rule.
+- Worst-case plan latency: if providers stall, bounded retries can
+  make a single plan request take up to ~1 minute before returning
+  a structured error or Unknown-weather result (typical: ~5 s).
+  The frontend times out after 120 s with an explanatory message.
+- Free-tier CPU/RAM (shared vCPU, 512 MB) limits concurrency;
+  gunicorn runs 2 workers. This is assessment-scale capacity.
+
+## Testing and verification gaps
+
+- **No automated browser E2E yet.** Playwright is not installed in
+  the build environment; task 079 was verified with a documented
+  manual-equivalent procedure (live API + production preview +
+  bundle checks, `docs/E2E_EVIDENCE.md`). Pixel-level behavior —
+  tile rendering, marker clicks, slider smoothness, real-device
+  mobile layout — still needs a real-browser pass before the Loom
+  recording.
+- **No frontend unit tests** (Vitest not set up). Frontend
+  correctness rests on strict TypeScript build, oxlint, and the
+  live API contract. Backend logic is covered by 164 pytest tests.
+- Provider behavior is tested with fixtures/mocks plus live
+  spot-checks; live weather values are time-dependent and cannot
+  be regression-tested deterministically.
+- The hosted deployment itself (tasks 087/088/090) is **not yet
+  verified** — it requires the owner's Render account. `render.yaml`
+  and step-by-step instructions are prepared; see README.
+
+## Product scope
+
+- No user accounts, payments, fleet management, saved trips, or
+  notifications (out of assessment scope).
+- Single origin→destination trips only; no multi-stop routes,
+  rest-break planning, or departure-time optimization (the 0–48 h
+  slider explores weather, it does not re-plan).
+- Departure-time choice is manual: if all routes are ineligible,
+  the app says to postpone/replan but does not search for a safer
+  departure hour automatically.

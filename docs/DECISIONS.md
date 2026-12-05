@@ -165,3 +165,64 @@ Each decision: problem, options, chosen approach, reason.
   always uses ETA-matched checkpoint risk.
 - Reason: bounded, honest failure behavior without sacrificing
   calculation correctness for speed.
+
+## D13. Hosting: Render free tier (Phase 9, task 086)
+- Decision: host on Render's free tier — Django as a Free web
+  service (gunicorn) and React as a free static site (CDN), declared
+  in `render.yaml`. No paid plan, no payment method. The owner
+  applies the Blueprint from their own Render account (tasks
+  087/088 are owner actions; nothing was deployed by the agent).
+- Terms verified 2026-12-05 against https://render.com/docs/free
+  and https://render.com/docs/static-sites:
+  - Free web service spins down after 15 minutes without inbound
+    traffic; waking takes about one minute (Render shows a loading
+    page to browsers). Spun-down services do not consume the 750
+    free instance hours granted per workspace per month.
+  - Ephemeral filesystem: local files (including the SQLite DB)
+    are lost on redeploy/restart/spin-down. RouteShield planning is
+    stateless and stores no user data, so this is acceptable;
+    `migrate` runs at build time for Django's contrib tables.
+  - Static sites are free, CDN-served, HTTPS by default, and do
+    not spin down — only the backend cold-starts.
+  - Bandwidth and build minutes count against workspace included
+    amounts; without a payment method, exceeding them suspends
+    free services/builds for the month instead of billing.
+  - Free Postgres (30-day expiry) is not used; the app needs no
+    managed database.
+  - Render may suspend free services that initiate uncommonly high
+    external-API traffic. RouteShield's per-request provider calls
+    are bounded (validation, 500-checkpoint cap, batching, 15-min
+    weather cache) and assessment traffic is low; documented as a
+    residual risk in docs/LIMITATIONS.md.
+- Cold-start UX (task 089): the frontend retries the health check
+  for ~36 s with a "waking up" status, shows elapsed time plus a
+  cold-start explanation after 8 s of planning, and times out plan
+  requests client-side after 120 s with an honest message. No
+  keep-alive pinging is used — it would burn the 750 free hours
+  and work against the free tier's intent.
+- Version pinning: Render's default Python for new services is
+  3.14.x, newer than the tested 3.12 line, so `render.yaml` pins
+  `PYTHON_VERSION=3.12.3` (plus `backend/.python-version`) and
+  `NODE_VERSION=24.22.1` to the locally tested versions.
+- Reason: $0, GitHub-linked deploys, managed TLS, and both halves
+  of the stack fit the free tier without code changes.
+
+## D14. Production security hardening (Phase 9, tasks 081/084/085)
+- Decision: production behavior is env-driven with fail-loud
+  guards (full review in docs/SECURITY.md): env-based
+  `CORS_ALLOWED_ORIGINS`/`CSRF_TRUSTED_ORIGINS`, 1 MB request-size
+  limits, HTTPS redirect + secure cookies + HSTS when
+  `DEBUG=False` (health endpoint exempt for platform checks),
+  `ImproperlyConfigured` if production would run with the dev
+  secret-key fallback, WhiteNoise for static files under gunicorn,
+  200-character caps on place names/geocode queries, and rejection
+  of non-finite load weights.
+- `manage.py check --deploy` under production-like env reports no
+  issues; gunicorn smoke-tested locally (health 200, HTTP→HTTPS
+  301). Repository + history secret scan is clean (task 082).
+- SPA routing: the frontend has no client-side router (single
+  view), so no rewrite rules are needed on the static host. If
+  routing is added later, add a `/* → /index.html` rewrite in the
+  Render Dashboard (Redirects/Rewrites) — noted in README.
+- Reason: assessment-grade hardening without changing any
+  calculation behavior; local development stays zero-config.

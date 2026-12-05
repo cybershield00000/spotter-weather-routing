@@ -20,6 +20,9 @@ def health(request):
     return Response({'status': 'ok'})
 
 
+MAX_GEOCODE_QUERY_LENGTH = 200
+
+
 @api_view(['GET'])
 def geocode_view(request):
     """GET /api/v1/geocode/?q=Dallas — candidate places for a query."""
@@ -27,6 +30,18 @@ def geocode_view(request):
     if not query.strip():
         return Response(
             {'error': {'code': 'validation_error', 'fields': {'q': 'This field is required.'}}},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if len(query) > MAX_GEOCODE_QUERY_LENGTH:
+        return Response(
+            {
+                'error': {
+                    'code': 'validation_error',
+                    'fields': {
+                        'q': f'Must be at most {MAX_GEOCODE_QUERY_LENGTH} characters.'
+                    },
+                }
+            },
             status=status.HTTP_400_BAD_REQUEST,
         )
     try:

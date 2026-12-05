@@ -17,3 +17,4 @@ requests==2.34.2
 ruff==0.17.6
 sqlparse==0.6.1
 urllib3==2.8.0
+whitenoise==6.12.0

@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -22,20 +23,58 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR.parent / '.env')
 load_dotenv(BASE_DIR / '.env')
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
+def _env_list(name, default):
+    """Comma-separated env var -> list of non-empty stripped values."""
+    return [item.strip() for item in os.environ.get(name, default).split(',') if item.strip()]
+
+
+def _env_bool(name, default):
+    return os.environ.get(name, default).lower() in ('1', 'true', 'yes')
+
+
+# Production hardening (Phase 9, tasks 081/084). Local development keeps
+# working with zero config (copy .env.example to .env); production is
+# driven entirely by environment variables — see render.yaml / README.
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'dev-only-insecure-key')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DJANGO_DEBUG', 'true').lower() in ('1', 'true', 'yes')
+DEBUG = _env_bool('DJANGO_DEBUG', 'true')
 
-ALLOWED_HOSTS = [
-    host.strip()
-    for host in os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
-    if host.strip()
-]
+# Fail loudly instead of silently running production with the known
+# development fallback key (task 081).
+if not DEBUG and SECRET_KEY in ('', 'dev-only-insecure-key'):
+    raise ImproperlyConfigured(
+        'DJANGO_SECRET_KEY must be set to a real secret when DJANGO_DEBUG=false.'
+    )
+
+ALLOWED_HOSTS = _env_list('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1')
+
+# Request-size limits (task 081): the API only accepts small JSON trip
+# payloads, so anything larger is rejected before parsing work.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 1 * 1024 * 1024  # 1 MB
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 100
+FILE_UPLOAD_MAX_MEMORY_SIZE = 1 * 1024 * 1024  # 1 MB
+
+# HTTPS / cookie hardening, active only outside local development.
+# Render terminates TLS and forwards the original scheme, hence
+# SECURE_PROXY_SSL_HEADER. The health endpoint is exempt from the
+# HTTPS redirect so platform health checks keep working; it returns
+# only {"status": "ok"} and no sensitive data.
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_SSL_REDIRECT = _env_bool('DJANGO_SECURE_SSL_REDIRECT', 'true')
+    SECURE_REDIRECT_EXEMPT = [r'^api/v1/health/$']
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = 'same-origin'
+
+CSRF_TRUSTED_ORIGINS = _env_list('CSRF_TRUSTED_ORIGINS', '')
 
 
 # Application definition
@@ -55,6 +94,11 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    # WhiteNoise serves collected static files under gunicorn in
+    # production (the JSON API itself needs no static files; this
+    # covers Django admin assets). Must sit right after
+    # SecurityMiddleware per WhiteNoise docs.
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -129,17 +173,23 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-# CORS: allow the Vite dev server only.
-CORS_ALLOWED_ORIGINS = [
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-]
+# CORS (task 081): only the configured frontend origins may call the
+# API from a browser. Local development defaults to the Vite dev
+# server; production sets CORS_ALLOWED_ORIGINS to the hosted frontend
+# origin(s), comma-separated. CORS_ALLOW_ALL_ORIGINS stays False and
+# credentials are not allowed — the API is stateless JSON.
+CORS_ALLOWED_ORIGINS = _env_list(
+    'CORS_ALLOWED_ORIGINS',
+    'http://localhost:5173,http://127.0.0.1:5173',
+)
+CORS_ALLOW_ALL_ORIGINS = False
 
 REST_FRAMEWORK = {
     'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],

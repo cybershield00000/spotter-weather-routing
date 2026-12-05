@@ -15,6 +15,7 @@ service additionally caps checkpoints per route and fails loudly
 instead of silently reducing the checkpoint count.
 """
 
+import math
 import os
 import uuid
 
@@ -33,6 +34,9 @@ from planner.weather.times import (
 )
 
 ALLOWED_SAMPLING_INTERVALS = (10, 25, 50)
+# Abuse bounds (task 081): place names are forwarded to the geocoder,
+# so cap their length; the checkpoint cap below bounds total work.
+MAX_PLACE_NAME_LENGTH = 200
 # Hard cap per route (task 059). At the finest 10-mile interval this
 # still covers a 5,000-mile route; exceeding it is an explicit error,
 # never a silent reduction of the checkpoint count.
@@ -59,7 +63,11 @@ class PlanError(Exception):
 def _validate_place(value):
     """A place is a non-empty string or a {lat, lon} object in range."""
     if isinstance(value, str):
-        return None if value.strip() else 'This field is required.'
+        if not value.strip():
+            return 'This field is required.'
+        if len(value) > MAX_PLACE_NAME_LENGTH:
+            return f'Must be at most {MAX_PLACE_NAME_LENGTH} characters.'
+        return None
     if isinstance(value, dict):
         lat, lon = value.get('lat'), value.get('lon')
         if not isinstance(lat, (int, float)) or isinstance(lat, bool):
@@ -113,6 +121,10 @@ def validate_plan_payload(data):
         errors['load_lb'] = 'This field is required.'
     elif not isinstance(load_lb, (int, float)) or isinstance(load_lb, bool):
         errors['load_lb'] = 'Must be a number (pounds).'
+    elif not math.isfinite(load_lb):
+        # JSON parsers accept NaN/Infinity literals; a non-finite load
+        # would slip past the <= 0 check and silently disable load rules.
+        errors['load_lb'] = 'Must be a finite number (pounds).'
     elif load_lb <= 0:
         errors['load_lb'] = 'Must be greater than 0.'
 

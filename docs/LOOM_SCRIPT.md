@@ -1,0 +1,162 @@
+# Loom Walkthrough Script — RouteShield (5–10 minutes)
+
+Recording is done by the project owner in their own voice; this
+script is the guide. Target ~8 minutes. Speak naturally — the
+sentences below are prompts, not a teleprompter. Record at 1080p,
+browser at 100% zoom, notifications off. Wake the hosted backend
+~2 minutes before recording (free-tier cold start).
+
+Suggested title: "RouteShield — Weather-Aware Truck Routing
+(Spotter Full Stack Assessment)".
+
+---
+
+## 00:00–00:45 — Problem and introduction
+
+> "Hi, I'm [name], and this is RouteShield, my submission for the
+> Spotter Full Stack Developer assessment. The problem is simple:
+> the shortest route is not always the safest route. A truck
+> driver — especially with a heavy load — needs to avoid dangerous
+> wind, rain, and snow along the way. RouteShield compares real
+> route options against the weather forecast at the moment the
+> truck would actually arrive at each point, scores the risk with
+> Spotter's official thresholds, and recommends the safest route."
+
+Show: the app's initial screen (empty map + form).
+
+## 00:45–02:30 — Live application demonstration
+
+Use Scenario A from `docs/DEMO.md` (Dallas, TX → Denver, CO).
+
+> "Let me plan a trip. Origin Dallas, Texas — the autocomplete
+> shows candidates with state and country so I pick the right
+> Dallas. Destination Denver, Colorado. Departure tomorrow at
+> 8 AM Central, load 20,000 pounds, checkpoints every 50 miles.
+> Find Safest Route."
+
+While it loads:
+> "The backend is geocoding both cities, fetching real routes,
+> sampling checkpoints along each route, and matching the forecast
+> to my arrival time at every checkpoint."
+
+Show: route cards appearing; point at the Recommended badge.
+
+> "We got two real routes back — the routing provider's
+> alternatives are best-effort, and the app says so instead of
+> inventing a third route. Notice the recommended route is the
+> longer one here, because its weather risk is lower. That is the
+> whole point of the app."
+
+## 02:30–04:00 — Weather and route analysis
+
+> "On the map, each route has its own identity color. The
+> checkpoint markers are colored by risk level, and risk is always
+> labeled in text too, not just color. Let me click a checkpoint:
+> arrival time, distance along the route, wind, rain, snow, my
+> load, the risk level — and the exact reasons, generated from the
+> rules that actually fired."
+
+> "This is the weather heatmap along the trip corridors, and the
+> 0-to-48-hour slider. All 49 hourly frames were loaded with the
+> plan, so dragging the slider is instant and makes no new API
+> calls. Important detail: the slider is for exploring weather —
+> the recommendation is based on arrival-time weather and does not
+> change when I drag. The heatmap blends between checkpoints, so
+> it's an estimate along the corridors, and the UI says that."
+
+Show: slider drag, metric switch (risk → wind), legend.
+
+## 04:00–05:30 — Risk and recommendation engine
+
+> "The risk engine implements Spotter's thresholds exactly: wind,
+> rain, and snow bands, plus the load rules — over 30,000 pounds in
+> 45-to-55 mile-per-hour wind means No Travel; over 40,000 pounds
+> in 35-to-45 wind means Severe. Strictly greater-than, no rounding
+> before classification. A checkpoint's risk is the maximum of its
+> factors, so one severe factor is never hidden by good weather
+> elsewhere."
+
+> "Routes are compared with the official lexicographic order:
+> fewest Severe miles, then fewest High miles, then lowest average
+> risk, then shortest travel time. Two safety policies I documented
+> as decisions: a route containing a No Travel checkpoint is never
+> recommended as safe, and missing weather data means Unknown —
+> never treated as Low — and also makes the route ineligible. If
+> nothing is safe, the app says postpone or replan instead of
+> recommending the least-bad route."
+
+> "Segment risk uses the higher of its two endpoint checkpoints,
+> and average risk is weighted by miles over known data only, so a
+> partial average is never presented as a full-route average."
+
+## 05:30–07:00 — Architecture and code structure
+
+Show: repo tree (GitHub or editor), `docs/ARCHITECTURE.md` flow.
+
+> "The backend is Django 5.2 with Django REST Framework. The
+> planning pipeline is: validate, geocode, route, sample
+> checkpoints, compute ETAs, fetch weather, score risk, rank,
+> respond. All risk logic lives in one pure-Python module with the
+> thresholds in a single place — the frontend never computes risk,
+> it only renders backend results. Providers are normalized at the
+> boundary: OSRM by default with no key, OpenRouteService truck
+> profile when a key is configured, Open-Meteo for weather,
+> Nominatim for geocoding. Swapping a provider doesn't touch the
+> risk engine."
+
+> "The frontend is React 19 and TypeScript with Leaflet. The map
+> is created once and layers update in place, which keeps the
+> slider smooth. Every engineering decision — boundary
+> interpretation, missing-data policy, provider choices — is
+> logged in docs/DECISIONS.md with the reasoning."
+
+## 07:00–08:00 — Testing and deployment
+
+Show: terminal test run (or CI green check), `docs/E2E_EVIDENCE.md`.
+
+> "The backend has 164 pytest tests: every official threshold
+> boundary, checkpoint sampling, timezone and DST handling,
+> ranking tie-breaks, provider failures like timeouts and rate
+> limits. Ruff, TypeScript, and the production build are green in
+> CI. I verified the full pipeline live against the real providers
+> — the evidence file shows the actual runs."
+
+> "For deployment, the app is configured for Render's free tier:
+> gunicorn backend with production settings from environment
+> variables, static frontend on the CDN. `manage.py check
+> --deploy` is clean, secrets live only in environment variables,
+> and the repository history was scanned for leaked keys — clean."
+
+(If hosted by recording time, show the live URL instead of
+describing it. If not yet deployed, say so honestly and show
+`render.yaml`.)
+
+## 08:00–09:00 — Limitations and conclusion
+
+> "Known limitations, all documented: without an OpenRouteService
+> key, routing uses OSRM's car profile and alternatives are
+> best-effort; per-point ETAs are proportional estimates and are
+> flagged as such; the heatmap is a corridor estimate; free
+> hosting has cold starts. I prioritized correctness and honesty
+> over extra features: no fabricated routes, no fake weather, no
+> silent data reduction."
+
+> "RouteShield does what the assessment asks: three route options
+> when the provider returns them, weather sampled at arrival
+> times, official risk and load rules, a lexicographic
+> recommendation, and an interactive map with a 48-hour heatmap.
+> The code, tests, and full documentation are in the GitHub repo
+> linked in my submission. Thanks for watching — I'm happy to walk
+> through any part of the code in the interview."
+
+---
+
+## Recording checklist
+
+- [ ] Backend awake and "Backend: connected" visible.
+- [ ] Scenario A run once before recording (docs/DEMO.md).
+- [ ] No secrets on screen (no `.env`, no API keys, no tokens).
+- [ ] Cursor visible; click slowly enough to follow.
+- [ ] End with the GitHub repo URL visible (README page).
+- [ ] Upload to Loom, set visibility so assessors can open the
+      link without an account, paste the link into the submission.

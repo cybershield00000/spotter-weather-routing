@@ -14,6 +14,17 @@ import { RISK_COLORS, RISK_LABELS } from './utils/format'
 import './App.css'
 
 type AppState = 'initial' | 'loading' | 'success' | 'empty' | 'error'
+type BackendStatus = 'checking' | 'waking' | 'ok' | 'down'
+
+// Free-tier hosting (Render) spins the backend down after 15 idle
+// minutes; waking takes about a minute (docs/DECISIONS.md D13). The
+// health check therefore retries for a while before declaring the
+// backend down, and a long plan request gets an honest timeout
+// instead of spinning forever (task 089).
+const HEALTH_RETRY_DELAY_MS = 6000
+const HEALTH_MAX_ATTEMPTS = 6
+const PLAN_TIMEOUT_MS = 120000
+const COLD_START_HINT_SECONDS = 8
 
 function App() {
   const [state, setState] = useState<AppState>('initial')
@@ -26,27 +37,60 @@ function App() {
   const [frameIndex, setFrameIndex] = useState(0)
   const [metric, setMetric] = useState<HeatmapMetric>('risk')
   const [showHeatmap, setShowHeatmap] = useState(true)
-  const [backendStatus, setBackendStatus] = useState<'checking' | 'ok' | 'down'>(
-    'checking',
-  )
+  const [backendStatus, setBackendStatus] = useState<BackendStatus>('checking')
+  const [loadingSeconds, setLoadingSeconds] = useState(0)
   const abortRef = useRef<AbortController | null>(null)
+  const timedOutRef = useRef(false)
 
   useEffect(() => {
     let cancelled = false
-    fetchHealth()
-      .then(() => !cancelled && setBackendStatus('ok'))
-      .catch(() => !cancelled && setBackendStatus('down'))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let attempts = 0
+    const tryHealth = () => {
+      attempts += 1
+      fetchHealth()
+        .then(() => !cancelled && setBackendStatus('ok'))
+        .catch(() => {
+          if (cancelled) return
+          if (attempts < HEALTH_MAX_ATTEMPTS) {
+            setBackendStatus('waking')
+            timer = setTimeout(tryHealth, HEALTH_RETRY_DELAY_MS)
+          } else {
+            setBackendStatus('down')
+          }
+        })
+    }
+    tryHealth()
     return () => {
       cancelled = true
+      if (timer) clearTimeout(timer)
       abortRef.current?.abort()
     }
   }, [])
+
+  // Elapsed-time counter while a plan request is in flight, so the
+  // waiting message can explain a likely cold start (task 089).
+  useEffect(() => {
+    if (state !== 'loading') return
+    const startedAt = Date.now()
+    const interval = setInterval(
+      () => setLoadingSeconds(Math.floor((Date.now() - startedAt) / 1000)),
+      1000,
+    )
+    return () => clearInterval(interval)
+  }, [state])
 
   const handleSubmit = useCallback(async (request: PlanRequest) => {
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
+    timedOutRef.current = false
+    const timeout = setTimeout(() => {
+      timedOutRef.current = true
+      controller.abort()
+    }, PLAN_TIMEOUT_MS)
     setState('loading')
+    setLoadingSeconds(0)
     setErrorMessage('')
     setServerFieldErrors(undefined)
     try {
@@ -58,7 +102,15 @@ function App() {
       setFrameIndex(0)
       setState(result.routes.length === 0 ? 'empty' : 'success')
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        if (!timedOutRef.current) return // superseded by a newer submit
+        setErrorMessage(
+          'The request timed out after 2 minutes. On free hosting the ' +
+            'server may still be waking up — wait a moment and try again.',
+        )
+        setState('error')
+        return
+      }
       if (err instanceof ApiError) {
         setErrorMessage(err.message)
         setServerFieldErrors(err.fields)
@@ -68,6 +120,8 @@ function App() {
         )
       }
       setState('error')
+    } finally {
+      clearTimeout(timeout)
     }
   }, [])
 
@@ -97,6 +151,8 @@ function App() {
           role="status"
         >
           {backendStatus === 'checking' && 'Backend: checking…'}
+          {backendStatus === 'waking' &&
+            'Backend: waking up (free hosting can take ~1 min)…'}
           {backendStatus === 'ok' && 'Backend: connected'}
           {backendStatus === 'down' && 'Backend: unreachable'}
         </span>
@@ -112,6 +168,14 @@ function App() {
           {state === 'loading' && (
             <p className="status-message" role="status">
               Planning routes and analyzing weather along each route…
+              {loadingSeconds >= COLD_START_HINT_SECONDS && (
+                <>
+                  {' '}
+                  Still working ({loadingSeconds}s) — on free hosting the
+                  server may need up to about a minute to wake up after
+                  being idle.
+                </>
+              )}
             </p>
           )}
           {state === 'error' && (
