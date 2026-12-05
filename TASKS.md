@@ -80,8 +80,32 @@ Live tracker: Muse space "متابعة مشروع Spotter" (100 tasks, 001–100
 
 Backend status after Phase 6: 150 pytest tests passing, ruff clean.
 
-## Phases 7–10
-Steps 061–100 tracked live in the Muse space; this file is updated at
+## Phase 7 — UI + map (3h budget)
+- 061 Identity — Completed (RouteShield logistics UI: neutral backgrounds, calm blue primary, semantic risk colors, system fonts; no Spotter branding — bundle grep-verified)
+- 062 Layout — Completed (top bar, side panel, large Leaflet map as main element, route comparison cards, forecast strip; `frontend/src/App.tsx` + `App.css`)
+- 063 Trip form — Completed (Origin/Destination/Date/Time/Time Zone/Load/Interval 10-25-50/"Find Safest Route", inline + server field errors, wired to `POST /api/v1/plan/`)
+- 064 Geocode search — Completed (`PlaceInput.tsx`: 300 ms debounce, AbortController cancels previous request, city/state/country disambiguation; free text still accepted)
+- 065 Leaflet map — Completed (OSM standard tiles with attribution, zoom controls, fit-bounds; production build + `vite preview` verified)
+- 066 Three routes — Completed (real geometry polylines, identity colors blue/teal/violet distinct from risk colors, selected highlighted, recommended dashed when unselected, click syncs with cards; shows actual route count)
+- 067 Checkpoints — Completed (risk-colored CircleMarkers Low=green…No Travel=purple, Unknown=gray; popup: ETA, distance, wind, rain, snow, load, risk level, reasons)
+- 068 Route cards — Completed (distance, duration, arrival, High/Severe/NoTravel/Unknown miles, average risk, coverage, eligibility; Recommended badge + data-derived reason; click selects on map)
+- 069 Weather heatmap — Completed (custom canvas Leaflet layer from real `forecast_frames` points only; metric selector wind/rain/snow/combined risk; legend; interpolation documented as corridor-limited estimate in `HeatmapLayer.tsx` + UI note)
+- 070 Forecast slider — Completed (0–48 h, 49 preloaded frames, actual date/time per value, zero API calls on move, heatmap updates locally; recommendation unchanged by slider — stated in UI)
+
+## Phase 8 — UX + tests + review (1h30 budget)
+- 071 States — Completed (Initial hint, Loading "Planning routes and analyzing weather…", Success, Empty, Error with structured message, Partial Data banner with coverage % + warnings; no fake progress)
+- 072 Responsive — Completed (≤860 px: single column, side panel stacks above map, map 55svh, no horizontal scroll; verified by CSS, real-device check still pending)
+- 073 Accessibility — Completed (labels on all fields, aria-invalid/describedby, visible focus outlines, keyboard-operable cards/slider/autocomplete, risk always named in text, not color alone)
+- 074 Map performance — Completed (map created once, memoized `RouteMap`, canvas renderer `preferCanvas`, heatmap layer updates in place on slider move without recreating map/routes; approach documented in `docs/QA_REVIEW.md`)
+- 075 Boundary tests — Completed/verified (`tests/test_risk.py` parametrizes exact official wind/rain/snow/load boundary sets + combined/missing cases)
+- 076 Checkpoint/timing tests — Completed/verified (`tests/test_weather.py`: sampling, exact-multiple, on-geometry, midnight, DST/timezone, monotonic ETAs)
+- 077 Recommendation tests — Completed/verified (`tests/test_recommendation.py`: all ranking tie-breaks, No Travel, all-ineligible, missing data, explanations)
+- 078 Provider failure tests — Completed (existing timeout/429/auth/retry coverage + new `tests/test_provider_failures.py`: malformed JSON, connection errors, malformed geocode candidates)
+- 079 Browser E2E — Completed via documented manual-equivalent (Playwright unavailable in VM; live backend + `vite preview` + real Dallas→Denver plan + bundle checks in `docs/E2E_EVIDENCE.md`; pixel-level browser behavior explicitly NOT verified)
+- 080 Independent QA review — Completed (`docs/QA_REVIEW.md`: 0 critical/high, 2 medium fixed — autocomplete keyboard trap, partial-data heading; backend 154 tests + frontend build/lint re-run green)
+
+## Phases 9–10
+Steps 081–100 tracked live in the Muse space; this file is updated at
 each phase boundary with actual time spent.
 
 ## Time log
@@ -91,3 +115,5 @@ each phase boundary with actual time spent.
 - 2026-12-05: Phase 4 checkpoints & weather (session 4)
 - 2026-12-05: Phase 5 risk engine (session 5)
 - 2026-12-05: Phase 6 recommendation + backend integration (session 5)
+- 2026-12-05: Phase 7 UI + map (session 6)
+- 2026-12-05: Phase 8 UX + tests + QA review (session 6)

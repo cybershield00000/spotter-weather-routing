@@ -1,0 +1,119 @@
+import type { PlanResponse, RouteOption } from '../types/api'
+import {
+  RISK_LABELS,
+  formatDuration,
+  formatLocalDateTime,
+  formatMiles,
+  routeColor,
+  routeLabel,
+} from '../utils/format'
+
+interface RouteCardsProps {
+  plan: PlanResponse
+  selectedRouteId: string | null
+  onSelect: (routeId: string) => void
+}
+
+function RouteCard({
+  route,
+  index,
+  recommended,
+  selected,
+  onSelect,
+}: {
+  route: RouteOption
+  index: number
+  recommended: boolean
+  selected: boolean
+  onSelect: () => void
+}) {
+  const color = routeColor(index)
+  const coveragePercent = Math.round(route.weather_coverage.ratio * 100)
+  return (
+    <button
+      type="button"
+      className={`route-card${selected ? ' selected' : ''}${recommended ? ' recommended' : ''}`}
+      onClick={onSelect}
+      aria-pressed={selected}
+    >
+      <span className="route-card-header">
+        <span className="route-swatch" style={{ background: color }} aria-hidden="true" />
+        <span className="route-name">{routeLabel(index)}</span>
+        {recommended && <span className="badge badge-recommended">Recommended</span>}
+        {!route.eligible && <span className="badge badge-ineligible">Not eligible</span>}
+      </span>
+      <span className="route-stats">
+        <span>
+          Distance <strong>{formatMiles(route.distance_miles)}</strong>
+        </span>
+        <span>
+          Duration <strong>{formatDuration(route.duration_seconds)}</strong>
+        </span>
+        <span>
+          Arrival <strong>{formatLocalDateTime(route.eta_local)}</strong>
+        </span>
+      </span>
+      <span className="route-risk-miles">
+        <span>
+          {RISK_LABELS.high}: {formatMiles(route.risk_miles.high)}
+        </span>
+        <span>
+          {RISK_LABELS.severe}: {formatMiles(route.risk_miles.severe)}
+        </span>
+        <span>
+          {RISK_LABELS.no_travel}: {formatMiles(route.risk_miles.no_travel)}
+        </span>
+        <span>
+          Unknown: {formatMiles(route.risk_miles.unknown)}
+        </span>
+      </span>
+      <span className="route-meta">
+        <span>
+          Average risk:{' '}
+          <strong>
+            {route.average_risk === null
+              ? 'Unknown'
+              : route.average_risk.toFixed(2)}
+          </strong>
+        </span>
+        <span>
+          Weather coverage: <strong>{coveragePercent}%</strong>
+        </span>
+      </span>
+      {!route.eligible && route.eligibility_reasons.length > 0 && (
+        <span className="route-ineligible-reasons">
+          {route.eligibility_reasons.join(' ')}
+        </span>
+      )}
+    </button>
+  )
+}
+
+export default function RouteCards({ plan, selectedRouteId, onSelect }: RouteCardsProps) {
+  return (
+    <section className="route-cards" aria-label="Route comparison">
+      <h2>
+        {plan.routes.length} route{plan.routes.length === 1 ? '' : 's'} found
+      </h2>
+      {plan.recommended_route_id ? (
+        <p className="recommendation-reason">{plan.recommendation_reason}</p>
+      ) : (
+        <p className="recommendation-reason no-safe-route" role="alert">
+          No route is safe to recommend. {plan.recommendation_reason}
+        </p>
+      )}
+      <div className="route-card-list">
+        {plan.routes.map((route, index) => (
+          <RouteCard
+            key={route.id}
+            route={route}
+            index={index}
+            recommended={route.id === plan.recommended_route_id}
+            selected={route.id === selectedRouteId}
+            onSelect={() => onSelect(route.id)}
+          />
+        ))}
+      </div>
+    </section>
+  )
+}

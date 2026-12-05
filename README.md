@@ -70,6 +70,21 @@ cd backend && .venv/bin/python -m pytest -q && .venv/bin/ruff check .
 cd frontend && npm run lint && npm run build
 ```
 
+## Frontend (Phase 7-8)
+
+The React app (`frontend/src/`) is the full RouteShield UI: trip form
+with geocode autocomplete (debounced, abortable), an interactive
+Leaflet/OpenStreetMap map with real route polylines and risk-colored
+checkpoint markers, route comparison cards with the data-derived
+recommendation, a canvas weather heatmap (wind/rain/snow/combined
+risk) built only from the API's 49 forecast frames, and a 0-48h
+forecast slider that re-renders locally without new API calls and
+never changes the recommendation. Layout is responsive (side panel
+stacks on mobile) and keyboard-accessible; risk is always labeled in
+text, not color alone. The frontend never computes risk — it renders
+backend results. Set `VITE_API_BASE_URL` at build time to point at a
+non-local backend (default `http://localhost:8000`).
+
 ## APIs used
 
 - Routing: OSRM public demo by default (no key; car profile only —

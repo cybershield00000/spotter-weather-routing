@@ -1,0 +1,178 @@
+import { useState } from 'react'
+import type { PlaceInputValue, PlanRequest } from '../types/api'
+import { defaultTimezone, timezoneOptions } from '../utils/format'
+import PlaceInput from './PlaceInput'
+
+interface TripFormProps {
+  loading: boolean
+  serverFieldErrors?: Record<string, string>
+  onSubmit: (request: PlanRequest) => void
+}
+
+function todayPlusOneHour(): { date: string; time: string } {
+  const now = new Date(Date.now() + 60 * 60 * 1000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return {
+    date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+    time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
+  }
+}
+
+export default function TripForm({
+  loading,
+  serverFieldErrors,
+  onSubmit,
+}: TripFormProps) {
+  const initial = todayPlusOneHour()
+  const [originText, setOriginText] = useState('')
+  const [originValue, setOriginValue] = useState<PlaceInputValue>('')
+  const [destinationText, setDestinationText] = useState('')
+  const [destinationValue, setDestinationValue] = useState<PlaceInputValue>('')
+  const [date, setDate] = useState(initial.date)
+  const [time, setTime] = useState(initial.time)
+  const [timezone, setTimezone] = useState(defaultTimezone())
+  const [load, setLoad] = useState('20000')
+  const [interval, setInterval] = useState(25)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+
+  function validate(): Record<string, string> {
+    const next: Record<string, string> = {}
+    if (!originText.trim()) next.origin = 'Enter an origin city or place.'
+    if (!destinationText.trim())
+      next.destination = 'Enter a destination city or place.'
+    if (!date) next.departure_date = 'Choose a departure date.'
+    if (!time) next.departure_time = 'Choose a departure time.'
+    const loadNumber = Number(load)
+    if (!load.trim() || Number.isNaN(loadNumber) || loadNumber <= 0) {
+      next.load_lb = 'Load weight must be a number greater than 0 lb.'
+    }
+    return next
+  }
+
+  function handleSubmit(event: React.FormEvent) {
+    event.preventDefault()
+    const nextErrors = validate()
+    setErrors(nextErrors)
+    if (Object.keys(nextErrors).length > 0) return
+    onSubmit({
+      origin: originValue,
+      destination: destinationValue,
+      departure_at: `${date}T${time}:00`,
+      departure_timezone: timezone,
+      load_lb: Number(load),
+      sampling_interval_miles: interval,
+    })
+  }
+
+  const fieldError = (key: string) => errors[key] ?? serverFieldErrors?.[key]
+
+  return (
+    <form className="trip-form" onSubmit={handleSubmit} noValidate>
+      <h2>Plan a trip</h2>
+      <PlaceInput
+        label="Origin"
+        placeholder="e.g. Dallas, TX"
+        value={originText}
+        error={fieldError('origin')}
+        onChange={(text, resolved) => {
+          setOriginText(text)
+          setOriginValue(resolved)
+        }}
+      />
+      <PlaceInput
+        label="Destination"
+        placeholder="e.g. Denver, CO"
+        value={destinationText}
+        error={fieldError('destination')}
+        onChange={(text, resolved) => {
+          setDestinationText(text)
+          setDestinationValue(resolved)
+        }}
+      />
+      <div className="field-row">
+        <div className="field">
+          <label htmlFor="departure-date">Departure Date</label>
+          <input
+            id="departure-date"
+            type="date"
+            value={date}
+            aria-invalid={fieldError('departure_date') ? true : undefined}
+            onChange={(e) => setDate(e.target.value)}
+          />
+          {fieldError('departure_date') && (
+            <span className="field-error" role="alert">
+              {fieldError('departure_date')}
+            </span>
+          )}
+        </div>
+        <div className="field">
+          <label htmlFor="departure-time">Departure Time</label>
+          <input
+            id="departure-time"
+            type="time"
+            value={time}
+            aria-invalid={fieldError('departure_time') ? true : undefined}
+            onChange={(e) => setTime(e.target.value)}
+          />
+          {fieldError('departure_time') && (
+            <span className="field-error" role="alert">
+              {fieldError('departure_time')}
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor="timezone">Time Zone</label>
+        <select
+          id="timezone"
+          value={timezone}
+          onChange={(e) => setTimezone(e.target.value)}
+        >
+          {timezoneOptions().map((tz) => (
+            <option key={tz} value={tz}>
+              {tz}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="load-weight">Load Weight (lb)</label>
+        <input
+          id="load-weight"
+          type="number"
+          inputMode="numeric"
+          min="1"
+          step="100"
+          value={load}
+          aria-invalid={fieldError('load_lb') ? true : undefined}
+          onChange={(e) => setLoad(e.target.value)}
+        />
+        {fieldError('load_lb') && (
+          <span className="field-error" role="alert">
+            {fieldError('load_lb')}
+          </span>
+        )}
+      </div>
+      <fieldset className="field">
+        <legend>Checkpoint Interval</legend>
+        <div className="interval-options">
+          {[10, 25, 50].map((value) => (
+            <label key={value} className="interval-option">
+              <input
+                type="radio"
+                name="checkpoint-interval"
+                value={value}
+                checked={interval === value}
+                onChange={() => setInterval(value)}
+              />
+              {value} mi
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <button type="submit" className="primary-button" disabled={loading}>
+        {loading ? 'Planning…' : 'Find Safest Route'}
+      </button>
+    </form>
+  )
+}

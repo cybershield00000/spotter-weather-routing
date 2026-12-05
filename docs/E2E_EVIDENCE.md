@@ -1,11 +1,51 @@
-# End-to-End Evidence — Backend (task 060)
+# End-to-End Evidence — Backend (task 060) + Frontend (task 079)
 
 Sanitized summary of live runs of `POST /api/v1/plan/` through the
 Django test client against real providers (Nominatim geocoding,
 OSRM demo routing, Open-Meteo weather). No secrets, no API keys
 (OSRM/Open-Meteo/Nominatim need none). Date: 2026-12-05.
 These were LIVE network calls, not mocks; mocked coverage lives in
-`backend/tests/` (150 tests).
+`backend/tests/` (154 tests after Phase 8).
+
+## Task 079 — browser E2E: honest status (2026-12-05)
+
+Playwright is **not installed** in this VM (no Python/npm Playwright,
+no browser binaries), and installing a full browser stack was judged
+out of scope for this session. Task 079 was therefore verified with a
+documented **manual-equivalent** procedure instead of automated
+browser tests. No screenshots were taken (none are faked here).
+
+What WAS verified, live, on 2026-12-05:
+
+1. Backend started (`manage.py runserver`): `GET /api/v1/health/`
+   → `{"status":"ok"}`.
+2. `GET /api/v1/geocode/?q=Dallas` → real Nominatim candidates with
+   city/state/country (Dallas TX, Dallas County IA, …) — the exact
+   payload the autocomplete renders.
+3. `POST /api/v1/plan/` Dallas, TX → Denver, CO (departure
+   2026-12-06 08:00 America/Chicago, 20,000 lb, 50 mi interval) →
+   HTTP 200 in 4.6 s: **2 real routes** (795 mi / 14.3 h, 17
+   checkpoints; 880 mi / 15.2 h, 19 checkpoints), risk-miles sums
+   equal route distances, weather coverage 36/36, **49 forecast
+   frames** (36 points in frame 0), recommended `route-2` (lower
+   average risk 0.11 vs 0.19 after Severe/High ties), honest
+   warnings (OSRM returned 2 of 3 routes; ETAs are estimates).
+   Sample checkpoint 0: wind 12.05 mph → Low ✓.
+4. Frontend production build served via `vite preview`
+   (http://127.0.0.1:4173/): HTML loads with the RouteShield title;
+   the JS bundle was grepped and contains the real UI strings and
+   endpoints (`Find Safest Route`, `/api/v1/plan/`, `/api/v1/geocode/`,
+   `/api/v1/health/`, `Forecast time`, `Recommended`, OSM tile URL +
+   attribution) and **no Spotter branding**.
+5. `npm run build` (tsc + Vite) and `npm run lint` (oxlint) pass;
+   backend `pytest` 154 passed, `ruff` clean.
+
+What was **NOT** browser-tested (needs a real browser — recommended
+before the Loom recording): actual map tile rendering, marker/popup
+clicks, slider drag smoothness, heatmap visuals, mobile layout on a
+real device. The code paths for these are exercised by the build,
+types, and the live API contract above, but pixel-level behavior is
+unverified.
 
 ## Run 1 — Dallas, TX → Houston, TX
 
