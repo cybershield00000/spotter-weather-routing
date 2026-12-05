@@ -9,7 +9,7 @@ The audit and task sections below preserve earlier engineering history.
 
 | Item | State | Detail |
 | --- | --- | --- |
-| Repository | Exists; reviewer access pending | [GitHub](https://github.com/cybershield00000/spotter-weather-routing) is private. Confirm the assessor can open the submitted revision. |
+| Repository | Public; access verified | [GitHub](https://github.com/cybershield00000/spotter-weather-routing) is readable without signing in; no reviewer invitation is required. Anonymous access was verified on 2026-12-05. |
 | Hosted app/API | Code revision `d26ca0a` verified | [App](https://spotter-weather-routing-rho.vercel.app) and [health](https://spotter-weather-routing-rho.vercel.app/api/v1/health/) share a Vercel origin. Build assets matched the tested source; Pelias and real short/long plans passed. Details are in [E2E_EVIDENCE.md](E2E_EVIDENCE.md). |
 | Code commit and CI | `d26ca0a`, passed | [Main CI run](https://github.com/cybershield00000/spotter-weather-routing/actions/runs/47551877030) passed backend and frontend jobs after [PR #1](https://github.com/cybershield00000/spotter-weather-routing/pull/1). The verification section identifies the tested code tree; this evidence update changes documentation only. |
 | Automated checks | Passed on the verified code tree | 316 backend tests; 41 frontend utility checks and 14 component tests; Django checks/migrations, Ruff, frontend lint and production build passed. Scope and test warnings are in the evidence. |
@@ -19,7 +19,7 @@ The audit and task sections below preserve earlier engineering history.
 | Loom | Pending owner recording | [Outline](LOOM_SCRIPT.md) is ready. Record 5–10 minutes in the owner's voice and verify the final link's access. |
 | Total work time | Unknown | Sessions have dates but no durations. The log cannot establish compliance with the 16-hour work limit; the calendar deadline also needs the original assessment message. |
 | Operating cost | Not established by this report | Hosting and provider plans, quotas and account terms determine cost. No fixed zero-cost guarantee is made. |
-| Submission | Pending | Repository access, current deployment evidence and the Loom link must be ready before sending the assessment. |
+| Submission | Pending | Repository access and deployment evidence are available; add the accessible Loom link before sending the assessment. |
 
 ## What is implemented
 
@@ -55,9 +55,9 @@ counts remain evidence of their recorded revisions, not a universal
 limit or a promise about the next request.
 
 The code deployed as `d26ca0a` has matching CI, build-asset and live
-provider evidence. Independent desktop evidence exists; a physical-phone pass,
-owner-recorded Loom and assessor access to the private repository
-remain outstanding unless a later dated evidence entry closes them.
+provider evidence. Independent desktop evidence exists; a physical-phone
+pass and owner-recorded Loom remain outstanding. Repository access is
+now public, with anonymous access verified on 2026-12-05.
 Known transport/provider/model limits are in [LIMITATIONS.md](LIMITATIONS.md).
 
 ## Audit-fix summary (F01–F16, 2026-12-05)
@@ -212,9 +212,8 @@ Remove the temporary clone when finished, including its local secrets.
    remaining task-079 gap in `docs/E2E_EVIDENCE.md`).
 6. **Record the Loom (096)** using `docs/LOOM_SCRIPT.md`; set
    link visibility so assessors can open it without an account.
-7. **Grant assessor access to the GitHub repo** (invite Spotter's
-   reviewers or make the repo public — owner's choice; the repo
-   is currently private).
+7. ~~Grant assessor access to the GitHub repo~~ — **done 2026-12-05:**
+   the repository is public and anonymous read access has been verified.
 8. **Submit (100) — only on explicit owner approval:** in
    Spotter's Teamtailor question (from Ena's email of 2026-12-04),
    attach the GitHub repository link, the hosted application link,

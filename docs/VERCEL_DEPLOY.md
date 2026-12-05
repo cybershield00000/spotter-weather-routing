@@ -19,7 +19,7 @@ For the existing project, deploy the intended GitHub revision and
 verify that revision in Vercel. For a new project, import
 `cybershield00000/spotter-weather-routing`, select **Other** as the
 framework preset, and keep the repository-root build configuration.
-The project needs permission to read the private repository.
+Keep the Vercel project's Git integration connected to this repository.
 
 Set these environment variables for Production and, when needed,
 Preview. Store keys in Vercel's server environment, never in a
@@ -84,7 +84,7 @@ After deployment:
    route count, provider/profile labels, coverage, recommendation,
    checkpoint popups and slider. Health alone does not test providers.
 5. Record the commit, URL, inputs and observed result in the delivery
-   evidence. Check reviewer access to the private GitHub repository.
+   evidence. Confirm the submitted GitHub revision opens without signing in.
 
 ## Runtime limits
 

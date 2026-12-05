@@ -4,6 +4,20 @@ Each section records the revision and conditions it verified. Earlier
 provider counts, browser limitations and test totals are historical;
 they do not describe every later release or every possible trip.
 
+## Public repository access — 2026-12-05
+
+The owner authorized making the repository public. GitHub settings and
+the repository badge both showed **Public**. Fresh anonymous requests
+with no Authorization or Cookie headers returned HTTP 200 for GitHub's
+repository metadata and the raw README. The metadata reported
+`private: false` and `visibility: public`.
+
+At verification, `main` was `f748b61f66d206979dc8ec51382415bc2a9e094b`
+(tree `c407524ab7bb8d5efa5a9afe717a0edd2504f3da`). This closes the
+assessor repository-access item. The earlier pending-access observation
+below remains a record of its original verification stage; Loom and
+physical-phone verification are separate outstanding items.
+
 ## Review fixes — deployed 2026-12-05
 
 ### Revision and automated checks

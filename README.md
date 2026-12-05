@@ -4,7 +4,7 @@ Weather-based route comparison for the Spotter Full Stack Developer assessment. 
 
 **[Open the app](https://spotter-weather-routing-rho.vercel.app)** · **[API health](https://spotter-weather-routing-rho.vercel.app/api/v1/health/)** · **[Repository](https://github.com/cybershield00000/spotter-weather-routing)**
 
-**Walkthrough:** Loom recording pending. Reviewers need access to the private repository. See [delivery notes](docs/DELIVERY.md) for the submission checklist and recorded verification evidence.
+**Walkthrough:** Loom recording pending. The repository is public. See [delivery notes](docs/DELIVERY.md) for the submission checklist and recorded verification evidence.
 
 ## What the app does
 
