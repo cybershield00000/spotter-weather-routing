@@ -32,9 +32,43 @@ Out of scope: user accounts, payments, fleet management.
 - Documentation sufficient to run the project from scratch
 - Owner can explain and demo the project (Loom walkthrough)
 
+## Tech stack (pinned versions)
+
+- Python 3.12.3, Django 5.2.20 (LTS), Django REST Framework 3.18.3,
+  django-cors-headers 4.9.0, gunicorn 27.0.1 (see `backend/requirements.txt`)
+- Node v24.22.1, React 19.3.1, TypeScript 7.0.2, Vite 8.4.1,
+  Leaflet 1.9.4, react-leaflet 5.0.0 (see `frontend/package.json`)
+
 ## Run locally
 
-(To be completed in Phase 2 — backend/frontend setup.)
+Prerequisites: Python 3.12, Node 24. Copy `.env.example` to `.env` and
+set `DJANGO_SECRET_KEY` (any long random string for local dev).
+
+Backend (http://localhost:8000):
+
+```bash
+cd backend
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python manage.py migrate
+.venv/bin/python manage.py runserver
+# health check: curl http://localhost:8000/api/v1/health/
+```
+
+Frontend (http://localhost:5173):
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Tests & lint:
+
+```bash
+cd backend && .venv/bin/python -m pytest -q && .venv/bin/ruff check .
+cd frontend && npm run lint && npm run build
+```
 
 ## APIs used
 
@@ -46,4 +80,6 @@ Out of scope: user accounts, payments, fleet management.
 - `docs/REQUIREMENTS.md` — official requirements
 - `docs/TRACEABILITY.md` — requirement → code → test matrix
 - `docs/DECISIONS.md` — engineering decisions log
+- `docs/ARCHITECTURE.md` — data flow and module responsibilities
+- `docs/API.md` — REST API contract
 - `TASKS.md` — 100-step tracker and time log

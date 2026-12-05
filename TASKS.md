@@ -18,9 +18,22 @@ Live tracker: Muse space "متابعة مشروع Spotter" (100 tasks, 001–100
 - 009 Accounts & permissions check — Completed for GitHub (repo https://github.com/cybershield00000/spotter-weather-routing, private, owned by user; SSH key "Muse VM spotter" added; gh CLI authorized). Still pending: routing API key, hosting account
 - 010 Definition of Done — Completed (README)
 
-## Phases 2–10
-Steps 011–100 tracked live in the Muse space; this file is updated at
+## Phase 2 — Engineering foundation (75 min budget)
+- 011 Tech selection — Completed (Django 5.2.20 LTS, DRF 3.18.3, React 19.3.1, TypeScript 7.0.2, Vite 8.4.1, Leaflet 1.9.4 + react-leaflet 5.0.0; pinned in requirements.txt / package.json)
+- 012 GitHub repository — Completed (Phase 1 session)
+- 013 Project structure — Completed (backend/planner subpackages, frontend/src layout, .github/workflows)
+- 014 Django backend — Completed (venv, settings from .env, GET /api/v1/health/ verified live)
+- 015 React frontend — Completed (Vite react-ts scaffold, `npm run build` passes)
+- 016 Data-flow design — Completed (docs/ARCHITECTURE.md)
+- 017 Env vars — Completed (.env.example, .gitignore covers .env/.venv/node_modules/dist; local .env created, gitignored)
+- 018 API contract — Completed (docs/API.md; stub POST /api/v1/plan/ validates input, returns 501, no fake data)
+- 019 CI & quality — Completed (ruff + pytest backend, oxlint + tsc frontend, .github/workflows/ci.yml; 3 backend tests pass)
+- 020 Initial connection — Completed (frontend fetches /api/v1/health/ via VITE_API_BASE_URL, shows status; CORS verified)
+
+## Phases 3–10
+Steps 021–100 tracked live in the Muse space; this file is updated at
 each phase boundary with actual time spent.
 
 ## Time log
 - 2026-12-05: Phase 1 docs & environment check (session 1)
+- 2026-12-05: Phase 2 backend/frontend foundation (session 2)
