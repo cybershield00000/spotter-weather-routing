@@ -324,7 +324,9 @@ def test_f11_eta_complete_but_plus48_frame_missing():
     assert frames[48]['coverage']['known'] == 0
     assert frames[48]['coverage']['total'] == len(checkpoints)
     assert frames[48]['coverage']['ratio'] == 0.0
-    assert all(point['weather'] is None for point in frames[48]['points'])
+    # F09: frames carry compact values (None = Unknown), aligned
+    # with forecast_locations() order.
+    assert all(value is None for value in frames[48]['values'])
 
     # Recommendation uses ETA-matched weather only: still eligible.
     risks = [(cp.distance_miles, evaluate_checkpoint(cp.weather, LOAD_LB))

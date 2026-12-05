@@ -38,6 +38,14 @@ Candidate places for a text query (Nominatim/OpenStreetMap), so the
 user can pick the right city when names collide. `q` is required
 and capped at 200 characters.
 
+F07 (Nominatim public policy): the frontend searches **explicitly**
+(Enter / Search button) — never autocomplete-on-typing, which the
+public endpoint prohibits. The backend caches results per process
+and serializes upstream calls at ≥1 s intervals. Honest limit:
+cache and rate control are per-instance; multiple warm serverless
+instances do not share them, so a hard global 1 req/s guarantee
+would need a shared store or a different geocoder.
+
 Response `200`:
 
 ```json
@@ -96,10 +104,12 @@ Example:
 | `recommended_route_id` | string \| null | Null when no route is safe |
 | `recommendation_reason` | string | Human-readable, data-derived |
 | `forecast_reference_time` | string | Frame-0 time: departure floored to the hour (UTC ISO 8601) |
+| `forecast_locations` | array | Checkpoint locations/metadata, sent **once** (F09): `{route_id, checkpoint_index, distance_miles, lat, lon}` in flattened route order |
+| `forecast_value_fields` | array | Field legend for compact frame values: `["wind_mph","wind_gusts_mph","rain_in_hr","snow_in_hr","weather_code","risk_score"]` |
 | `forecast_frames` | array | 49 hourly frames (0–48h from reference) for the heatmap slider (below) |
 | `weather_coverage` | object | `{known, total, ratio}` across all checkpoints |
 | `warnings` | array of string | e.g. fewer than 3 routes, partial coverage |
-| `data_sources` | object | Provider names used for routing/weather |
+| `data_sources` | object | Provider names used; `routing` is an **array of every routing provider actually used** (F04), `geocoding`/`weather` are strings |
 
 Each route object:
 
@@ -111,7 +121,8 @@ Each route object:
 | `duration_seconds` | number | Estimated travel time |
 | `eta` | string | Estimated arrival, UTC (ISO 8601) |
 | `eta_local` | string | Estimated arrival in `departure_timezone` |
-| `provider` | string | Routing provider used |
+| `provider` | string | Routing provider used (`osrm` / `openrouteservice`) |
+| `vehicle_profile` | string | Vehicle model that produced this route (F04): `truck (driving-hgv)` or `car`. Car-profile routes have **no verified truck restrictions** |
 | `timing_is_estimate` | boolean | True when per-point ETAs are proportional estimates |
 | `limitations` | array of string | Provider limitations |
 | `checkpoints` | array | Checkpoint objects (below) |
@@ -136,14 +147,45 @@ Each checkpoint object:
 | `risk` | object | `{level, score, reasons}` — level is `low`/`moderate`/`high`/`severe`/`no_travel`/`unknown`, score 0–4 (null for unknown), reasons cite the values and rules that fired |
 
 Each forecast frame: `{hour_offset (0–48), time (UTC), time_local,
-coverage: {known, total, ratio}, points: [{route_id,
-checkpoint_index, distance_miles, lat, lon, weather|null, risk}]}` —
-every checkpoint's weather and risk at that hour, so the Phase 7
-slider/heatmap needs no further API calls. Frame `coverage` counts
-known points at that frame's hour and is distinct from the top-level
-`weather_coverage`, which counts ETA-matched weather (F11).
-Frame risk is display data only; the recommendation always uses
-ETA-matched checkpoint risk, never slider-hour risk.
+coverage: {known, total, ratio}, values: [...]}` — `values[i]`
+aligns by index with `forecast_locations[i]` (F09 normalized
+payload: locations once, compact numbers per frame instead of
+repeating coordinates/reasons 49×). Each value is either `null`
+(Unknown — no forecast for that hour) or
+`[wind_mph, wind_gusts_mph, rain_in_hr, snow_in_hr, weather_code,
+risk_score]` (see `forecast_value_fields`); risk score 0–4 maps to
+low/moderate/high/severe/no_travel. Frame weather numbers are
+rounded for display; the score is computed from full precision.
+Every checkpoint's weather and risk at that hour is included, so
+the Phase 7 slider/heatmap needs no further API calls. Frame
+`coverage` counts known points at that frame's hour and is
+distinct from the top-level `weather_coverage`, which counts
+ETA-matched weather (F11). Frame risk is display data only; the
+recommendation always uses ETA-matched checkpoint risk, never
+slider-hour risk.
+
+Response byte budget (F09): the compact-JSON response is enforced
+to ≤ 4,000,000 bytes (`PLAN_MAX_RESPONSE_BYTES`), safely under
+Vercel's 4.5 MB non-streaming limit. The audit scenarios
+(3×1000 mi @10 mi = 303 checkpoints; 1×2500 mi @10 mi = 251)
+serialize to ~0.52 MB / ~0.43 MB after normalization (previously
+5.69 MB / 4.73 MB). Exceeding the budget returns an explicit
+`response_too_large` error — checkpoints are never silently
+dropped.
+
+Recommendation wording (F04): when any compared route is a
+car-profile route, `recommendation_reason` states that the
+recommendation is a weather-based preference only and truck
+restrictions were not verified for car-profile routes. Mixed
+ORS-truck + OSRM supplementation is kept but labeled per route.
+
+Deadline (F08): one 50 s monotonic budget (`PLAN_DEADLINE_SECONDS`,
+2 s reserve) bounds geocoding, routing/fallback and weather.
+`Retry-After` (seconds or HTTP-date) is never shortened; when it
+exceeds the remaining budget the error carries
+`retry_after_seconds` instead of retrying early. Weather batches
+are partial-success (F10): a failed batch makes only its locations
+Unknown, with an accurate warning.
 
 Trimmed response excerpt (geometry/checkpoints/frames elided;
 values from the verified Dallas→Denver live run shape):
@@ -166,6 +208,7 @@ values from the verified Dallas→Denver live run shape):
     "eta": "2026-12-07T04:18:00+00:00",
     "eta_local": "2026-12-06T22:18:00-06:00",
     "provider": "osrm",
+    "vehicle_profile": "car",
     "timing_is_estimate": true,
     "limitations": ["OSRM public demo: car profile only; …"],
     "checkpoints": [{
@@ -186,10 +229,12 @@ values from the verified Dallas→Denver live run shape):
   "recommended_route_id": "route-2",
   "recommendation_reason": "Route route-2 is recommended: 0.00 severe miles, …",
   "forecast_reference_time": "2026-12-06T14:00:00+00:00",
-  "forecast_frames": [{"hour_offset": 0, "time": "…", "time_local": "…", "points": ["…"]}],
+  "forecast_locations": [{"route_id": "route-1", "checkpoint_index": 0, "distance_miles": 0.0, "lat": 32.7767, "lon": -96.797}],
+  "forecast_value_fields": ["wind_mph", "wind_gusts_mph", "rain_in_hr", "snow_in_hr", "weather_code", "risk_score"],
+  "forecast_frames": [{"hour_offset": 0, "time": "…", "time_local": "…", "coverage": {"known": 36, "total": 36, "ratio": 1.0}, "values": [[12.05, 23.4, 0.0, 0.0, 2, 0]]}],
   "weather_coverage": {"known": 36, "total": 36, "ratio": 1.0},
   "warnings": ["Routing provider returned 2 distinct route(s); 3 requested. …"],
-  "data_sources": {"routing": "osrm", "geocoding": "nominatim", "weather": "open-meteo"}
+  "data_sources": {"routing": ["osrm"], "geocoding": "nominatim", "weather": "open-meteo"}
 }
 ```
 
@@ -216,9 +261,10 @@ for validation). Stack traces are never returned.
 |---|---|---|
 | 400 | `validation_error` | Missing/invalid fields (per-field messages) |
 | 400 | `too_many_checkpoints` | Route would exceed the per-route checkpoint cap (500); use a larger interval — checkpoints are never silently reduced |
+| 400 | `response_too_large` | Response would exceed the 4,000,000-byte budget (F09); use a larger interval — checkpoints are never silently dropped |
 | 404 | `no_route_found` / `place_not_found` | Provider returned no route, or a place name matched nothing |
-| 502 | `provider_timeout` | Routing/geocoding provider timed out (after limited retries) |
-| 502 | `rate_limited` | Provider rate limit (after limited retries respecting `Retry-After`) |
+| 502 | `provider_timeout` | Routing/geocoding provider timed out, or the 50 s request deadline was exhausted (F08) |
+| 502 | `rate_limited` | Provider rate limit; includes `retry_after_seconds` when the provider's `Retry-After` exceeded the remaining budget (never retried early, F08) |
 | 502 | `auth_failed` | Routing provider rejected the API key (401/403) |
 | 502 | `provider_error` | Other routing provider failure (bad response, unreachable) |
 | 502 | `geocoding_error` | Other geocoding provider failure (bad response, unreachable) |

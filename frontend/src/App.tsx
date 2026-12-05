@@ -11,6 +11,7 @@ import {
   type PlanResponse,
 } from './types/api'
 import { RISK_COLORS, RISK_LABELS } from './utils/format'
+import { framePoints } from './utils/forecast'
 import './App.css'
 
 type AppState = 'initial' | 'loading' | 'success' | 'empty' | 'error'
@@ -131,7 +132,8 @@ function App() {
 
   const heatmapPoints = useMemo(() => {
     if (!plan) return []
-    return plan.forecast_frames[frameIndex]?.points ?? []
+    // F09: join once-sent locations with the frame's compact values.
+    return framePoints(plan, frameIndex)
   }, [plan, frameIndex])
 
   const partialData =

@@ -12,6 +12,16 @@ the frontend heatmap can move through time without new API calls.
 The recommendation (Phase 6) always uses ETA-matched weather, never
 slider-hour weather.
 
+F09 — normalized payload: checkpoint locations/metadata are sent
+ONCE (``forecast_locations``, built by ``forecast_locations()`` in
+the same flattened order used here) and each frame carries only a
+compact ``values`` array aligned by index with those locations:
+``[wind_mph, wind_gusts_mph, rain_in_hr, snow_in_hr, weather_code]``
+at full precision, or ``None`` for Unknown. The planning
+orchestrator appends the frame risk score as a 6th element and
+rounds for serialization. Coordinates and reason strings are never
+repeated 49 times.
+
 Failure policy (F10): successful weather batches are kept; only
 locations in failed batches become Unknown, with an accurate
 warning. A total provider failure leaves every checkpoint Unknown.
@@ -31,6 +41,47 @@ from planner.weather.times import format_in_timezone
 
 FORECAST_HOURS = 48  # slider covers 0..48 inclusive -> 49 frames
 
+# F09: field order of each compact frame value (the planning
+# orchestrator appends 'risk_score' as the final element).
+FORECAST_VALUE_FIELDS = [
+    'wind_mph', 'wind_gusts_mph', 'rain_in_hr', 'snow_in_hr',
+    'weather_code', 'risk_score',
+]
+
+
+def forecast_locations(routes_checkpoints):
+    """Checkpoint locations/metadata, sent once (F09).
+
+    Order is the flattened ``routes_checkpoints`` order — the same
+    order ``attach_weather`` uses for every frame's ``values``.
+    """
+    locations = []
+    for route, checkpoints in routes_checkpoints:
+        for index, cp in enumerate(checkpoints):
+            locations.append(
+                {
+                    'route_id': route.id,
+                    'checkpoint_index': index,
+                    'distance_miles': cp.distance_miles,
+                    'lat': round(cp.lat, 6),
+                    'lon': round(cp.lon, 6),
+                }
+            )
+    return locations
+
+
+def _compact_value(weather):
+    """[wind, gusts, rain, snow, code] at full precision, or None."""
+    if weather is None:
+        return None
+    return [
+        weather['wind_mph'],
+        weather['wind_gusts_mph'],
+        weather['rain_in_hr'],
+        weather['snow_in_hr'],
+        weather['weather_code'],
+    ]
+
 
 def _floor_hour(moment):
     return moment.replace(minute=0, second=0, microsecond=0)
@@ -45,7 +96,8 @@ def attach_weather(routes_checkpoints, departure_at, display_tz, client=None, de
 
     Returns (forecast_frames, forecast_reference_time, coverage, warnings):
     - forecast_frames: 49 dicts {hour_offset, time, time_local,
-      coverage {known, total, ratio}, points}
+      coverage {known, total, ratio}, values} where values align by
+      index with ``forecast_locations(routes_checkpoints)`` (F09)
     - forecast_reference_time: frame-0 time (ISO UTC)
     - coverage: {known, total, ratio} of ETA-matched weather across
       all checkpoints (frame coverage is reported per frame, F11)
@@ -121,27 +173,20 @@ def attach_weather(routes_checkpoints, departure_at, display_tz, client=None, de
     frames = []
     for hour_offset in range(FORECAST_HOURS + 1):
         frame_time = reference + timedelta(hours=hour_offset)
-        points = []
-        for route, checkpoints in routes_checkpoints:
-            for index, cp in enumerate(checkpoints):
+        # F09: compact values aligned with forecast_locations()
+        # order; locations themselves are sent only once.
+        values = []
+        for _route, checkpoints in routes_checkpoints:
+            for cp in checkpoints:
                 series = series_for(series_by_key, cp.lat, cp.lon)
-                points.append(
-                    {
-                        'route_id': route.id,
-                        'checkpoint_index': index,
-                        'distance_miles': cp.distance_miles,
-                        'lat': round(cp.lat, 6),
-                        'lon': round(cp.lon, 6),
-                        'weather': weather_at(series, frame_time),
-                    }
-                )
+                values.append(_compact_value(weather_at(series, frame_time)))
         # F11: per-frame coverage, distinct from the ETA coverage
         # above. A frame can have zero known points (e.g. +48 h beyond
         # the provider's horizon) while every checkpoint ETA is known;
         # the UI must be able to say so instead of showing an empty
         # heatmap that looks like Low risk everywhere.
-        frame_known = sum(1 for point in points if point['weather'] is not None)
-        frame_total = len(points)
+        frame_known = sum(1 for value in values if value is not None)
+        frame_total = len(values)
         frames.append(
             {
                 'hour_offset': hour_offset,
@@ -152,7 +197,7 @@ def attach_weather(routes_checkpoints, departure_at, display_tz, client=None, de
                     'total': frame_total,
                     'ratio': round(frame_known / frame_total, 4) if frame_total else None,
                 },
-                'points': points,
+                'values': values,
             }
         )
     return frames, reference.isoformat(), coverage, warnings

@@ -372,7 +372,7 @@ def test_attach_weather_failure_leaves_unknown_with_warning():
     assert all(cp.weather is None for cp in checkpoints)
     assert coverage == {'known': 0, 'total': 6, 'ratio': 0.0}
     assert len(frames) == 49
-    assert all(point['weather'] is None for point in frames[0]['points'])
+    assert all(value is None for value in frames[0]['values'])  # F09 compact values
     assert any('Unknown' in w for w in warnings)
     assert reference == '2026-12-06T08:00:00+00:00'
 
@@ -448,7 +448,10 @@ def test_plan_returns_checkpoints_with_weather(client):
     assert 'route-1' in body['recommendation_reason']
     assert body['routes'][0]['weather_coverage']['ratio'] == 1.0
     assert len(body['forecast_frames']) == 49
-    assert body['forecast_frames'][0]['points'][0]['risk']['level'] == 'low'
+    # F09: frame values are [wind, gusts, rain, snow, code, risk_score]
+    # aligned with forecast_locations; score 0 == Low.
+    assert body['forecast_frames'][0]['values'][0][5] == 0
+    assert body['forecast_locations'][0]['route_id'] == 'route-1'
     assert body['data_sources']['weather'] == 'open-meteo'
     assert not any('Phases 5-6' in w for w in body['warnings'])
 

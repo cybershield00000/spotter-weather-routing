@@ -92,6 +92,31 @@ load 45,000 lb, sampling every 50 miles.
   tie (0.0) → shortest travel time wins → `route-1` ✓
   (lexicographic step 4 exercised on live data).
 
+## Mocked-fixture evidence — three distinct alternatives (F05, 2026-12-05)
+
+**This is mocked-fixture evidence, NOT a live provider run** (no
+live quota was spent). `backend/tests/test_batch_b_routing.py`
+proves the three-alternative path end to end with synthetic
+providers:
+
+- `test_f05_three_distinct_alternatives_parse`: an OSRM-shaped
+  response with three genuinely different corridors parses to
+  three distinct routes (geometry dedupe, F06, keeps all three).
+- `test_f05_three_alternatives_end_to_end`: three distinct routes
+  flow through `POST /api/v1/plan/` (mocked routing + mocked
+  Open-Meteo) and the lexicographic recommendation picks the
+  fastest of the equal-risk routes.
+- `test_f05_alternatives_rejected_retries_single_hgv_route`: ORS
+  error 2004 (alternatives too long) retries once as a single HGV
+  route without `alternative_routes` and succeeds.
+
+Live evidence still shows 1–2 routes on the long trips above,
+because ORS alternatives are capped at ~100 km route distance and
+OSRM alternatives are best-effort. A live short-trip (<100 km)
+three-alternative capture has **not** been run; the mocked
+fixtures above are the current evidence for the 3-route code path,
+and fewer-route output remains honest and warned.
+
 ## Honest limits observed
 
 - OSRM demo alternatives are best-effort (1–2 routes here).

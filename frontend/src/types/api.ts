@@ -72,6 +72,8 @@ export interface RouteOption {
   eligibility_reasons: string[]
 }
 
+// Decoded forecast point (locations joined with frame values in
+// utils/forecast.ts) — the shape the heatmap consumes.
 export interface ForecastPoint {
   route_id: string
   checkpoint_index: number
@@ -82,6 +84,23 @@ export interface ForecastPoint {
   risk: Risk
 }
 
+// F09: checkpoint locations are sent once; frames carry compact
+// values aligned by index with forecast_locations.
+export interface ForecastLocation {
+  route_id: string
+  checkpoint_index: number
+  distance_miles: number
+  lat: number
+  lon: number
+}
+
+// [wind_mph, wind_gusts_mph, rain_in_hr, snow_in_hr, weather_code,
+//  risk_score] — see PlanResponse.forecast_value_fields. null entry
+// = Unknown (no forecast for that hour).
+export type ForecastValue =
+  | [number, number | null, number, number, number | null, number | null]
+  | null
+
 export interface ForecastFrame {
   hour_offset: number
   time: string
@@ -89,7 +108,7 @@ export interface ForecastFrame {
   // F11: coverage of THIS frame's hour, distinct from the plan-level
   // ETA coverage (PlanResponse.weather_coverage).
   coverage: WeatherCoverage
-  points: ForecastPoint[]
+  values: ForecastValue[]
 }
 
 export interface Place {
@@ -111,6 +130,9 @@ export interface PlanResponse {
   recommended_route_id: string | null
   recommendation_reason: string
   forecast_reference_time: string
+  // F09: locations once + field legend for the compact frame values.
+  forecast_locations: ForecastLocation[]
+  forecast_value_fields: string[]
   forecast_frames: ForecastFrame[]
   weather_coverage: WeatherCoverage
   warnings: string[]

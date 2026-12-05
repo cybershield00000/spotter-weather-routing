@@ -141,7 +141,9 @@ def test_plan_full_shape_and_recommendation(client):
     }
     assert any('Wind' in r for r in checkpoint['risk']['reasons'])
     assert len(body['forecast_frames']) == 49
-    assert body['forecast_frames'][0]['points'][0]['risk']['level'] == 'low'
+    # F09: compact frame values; last element is the risk score (0 = Low).
+    assert body['forecast_frames'][0]['values'][0][5] == 0
+    assert body['forecast_value_fields'][-1] == 'risk_score'
 
 
 def test_plan_load_rule_flows_through_api(client):

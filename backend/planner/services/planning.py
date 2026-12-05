@@ -15,6 +15,7 @@ service additionally caps checkpoints per route and fails loudly
 instead of silently reducing the checkpoint count.
 """
 
+import json
 import math
 import os
 import uuid
@@ -26,7 +27,12 @@ from planner.routing.geocoding import GeocodingError, resolve_place
 from planner.routing.models import parse_departure, route_to_dict
 from planner.routing.providers import NoRouteError, ProviderError, get_routes
 from planner.weather.checkpoints import checkpoint_distances, sample_checkpoints
-from planner.weather.service import attach_weather, checkpoint_to_dict
+from planner.weather.service import (
+    FORECAST_VALUE_FIELDS,
+    attach_weather,
+    checkpoint_to_dict,
+    forecast_locations,
+)
 from planner.weather.times import (
     TimezoneError,
     format_in_timezone,
@@ -47,6 +53,11 @@ MAX_CHECKPOINTS_PER_ROUTE = int(os.environ.get('MAX_CHECKPOINTS_PER_ROUTE', '500
 # RESERVE seconds are kept for serialization / error responses.
 PLAN_BUDGET_SECONDS = float(os.environ.get('PLAN_DEADLINE_SECONDS', '50'))
 PLAN_RESERVE_SECONDS = float(os.environ.get('PLAN_DEADLINE_RESERVE_SECONDS', '2'))
+# F09: documented response byte budget, safely under Vercel's
+# 4.5 MB non-streaming response limit. Enforced on the compact
+# JSON serialization; exceeding it is an explicit validation
+# error — risk checkpoints are never silently dropped to fit.
+MAX_RESPONSE_BYTES = int(os.environ.get('PLAN_MAX_RESPONSE_BYTES', '4000000'))
 
 
 class PlanError(Exception):
@@ -150,15 +161,43 @@ def validate_plan_payload(data):
 
 
 def _enrich_frames_with_risk(forecast_frames, load_lb):
-    """Attach per-point risk to forecast frames (slider/heatmap data).
+    """Append the frame risk score to each compact frame value (F09).
 
-    Frame risk is display data for the Phase 7 slider; the route
+    Frame values arrive as [wind, gusts, rain, snow, code] at full
+    precision; the score is computed from those full-precision
+    values (F02) and appended as the 6th element, after which the
+    weather numbers are rounded for compact serialization. Frame
+    risk is display data for the Phase 7 slider; the route
     recommendation always uses ETA-matched checkpoint risk, never
-    slider-hour risk (docs/API.md).
+    slider-hour risk (docs/API.md). Reason strings are not repeated
+    per frame — they live on the ETA checkpoints.
     """
     for frame in forecast_frames:
-        for point in frame['points']:
-            point['risk'] = evaluate_checkpoint(point['weather'], load_lb).to_dict()
+        enriched = []
+        for value in frame['values']:
+            if value is None:
+                enriched.append(None)
+                continue
+            wind, gusts, rain, snow, code = value
+            weather = {
+                'wind_mph': wind,
+                'wind_gusts_mph': gusts,
+                'rain_in_hr': rain,
+                'snow_in_hr': snow,
+                'weather_code': code,
+            }
+            score = evaluate_checkpoint(weather, load_lb).score
+            enriched.append(
+                [
+                    round(float(wind), 2),
+                    round(float(gusts), 2) if gusts is not None else None,
+                    round(float(rain), 4),
+                    round(float(snow), 4),
+                    code,
+                    score,
+                ]
+            )
+        frame['values'] = enriched
     return forecast_frames
 
 
@@ -302,7 +341,18 @@ def plan_trip(data):
             '(No Travel checkpoint and/or incomplete weather coverage).'
         )
 
-    return {
+    locations = forecast_locations(routes_checkpoints)
+    # F09 alignment guard: every frame's values must line up with
+    # the once-sent locations, or the heatmap would misplace data.
+    for frame in forecast_frames:
+        if len(frame['values']) != len(locations):
+            raise PlanError(
+                'internal_error',
+                'Forecast frame does not align with checkpoint locations.',
+                http_status=500,
+            )
+
+    response = {
         'request_id': uuid.uuid4().hex,
         'origin': origin,
         'destination': destination,
@@ -315,6 +365,9 @@ def plan_trip(data):
         'recommended_route_id': recommended_route_id,
         'recommendation_reason': recommendation_reason,
         'forecast_reference_time': forecast_reference_time,
+        # F09: locations once + compact per-frame values.
+        'forecast_locations': locations,
+        'forecast_value_fields': list(FORECAST_VALUE_FIELDS),
         'forecast_frames': forecast_frames,
         'weather_coverage': coverage,
         'warnings': warnings,
@@ -326,3 +379,23 @@ def plan_trip(data):
             'weather': 'open-meteo',
         },
     }
+
+    # F09: enforce the documented byte budget on the production
+    # (compact JSON) serialization. Over-budget is an explicit
+    # validation error; checkpoints are never silently dropped.
+    serialized = json.dumps(response, separators=(',', ':'), ensure_ascii=False)
+    if len(serialized.encode('utf-8')) > MAX_RESPONSE_BYTES:
+        raise PlanError(
+            'response_too_large',
+            'The plan response would exceed the '
+            f'{MAX_RESPONSE_BYTES:,}-byte budget for this trip. '
+            'Choose a larger sampling interval; checkpoints are '
+            'never silently reduced.',
+            http_status=400,
+            fields={
+                'sampling_interval_miles': (
+                    'Response exceeds the byte budget; use a larger interval.'
+                )
+            },
+        )
+    return response
