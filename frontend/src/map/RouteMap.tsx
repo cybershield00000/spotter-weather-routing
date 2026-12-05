@@ -207,7 +207,15 @@ function RouteMap({
           </Polyline>
         )
       })}
-      {plan?.routes.map((route, index) =>
+      {/* Selected route's markers render last so they win clicks at
+          shared endpoints (re-audit secondary usability note). */}
+      {plan?.routes
+        .map((route, index) => ({ route, index }))
+        .sort(
+          (a, b) =>
+            Number(a.index === selectedIndex) - Number(b.index === selectedIndex),
+        )
+        .flatMap(({ route, index }) =>
         route.checkpoints.map((checkpoint, cpIndex) => {
           const selected = index === selectedIndex
           return (

@@ -125,7 +125,11 @@
 
 .route-map {
   flex: 1;
-  min-height: 320px;
+  /* No min-height here: the desktop block above sets min-height: 0
+     so the map can shrink inside the bounded 100svh layout. A
+     base 320px rule placed after that block silently overrode it
+     (re-audit secondary finding); the 320px floor now lives in
+     the mobile media query below. */
   width: 100%;
   z-index: 0;
 }
@@ -727,6 +731,7 @@
 
   .route-map {
     height: 55svh;
+    min-height: 320px;
     flex: none;
   }
 
