@@ -15,7 +15,7 @@ Live tracker: Muse space "متابعة مشروع Spotter" (100 tasks, 001–100
 - 006 Decisions log — Completed (docs/DECISIONS.md)
 - 007 Time & phase management — Completed (this file)
 - 008 Environment check — Completed (Python 3.12.3, Node v24.22.1, npm 10.9.4, Git 2.43.0)
-- 009 Accounts & permissions check — Blocked on user: GitHub repo creation, routing API key, hosting account
+- 009 Accounts & permissions check — Completed for GitHub (repo https://github.com/cybershield00000/spotter-weather-routing, private, owned by user; SSH key "Muse VM spotter" added; gh CLI authorized). Still pending: routing API key, hosting account
 - 010 Definition of Done — Completed (README)
 
 ## Phases 2–10
