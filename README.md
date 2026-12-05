@@ -1,3 +1,13 @@
+---
+title: RouteShield
+emoji: 🗺️
+colorFrom: blue
+colorTo: green
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # RouteShield — Weather-Aware Truck Routing
 
 Spotter AI Full Stack Developer technical assessment.
@@ -181,13 +191,25 @@ fewest High miles → lowest average risk → shortest travel time.
 Routes with any No Travel checkpoint or incomplete weather are
 ineligible (D3/D4).
 
-## Deployment (Render free tier — owner action)
+## Deployment (owner action)
 
-`render.yaml` declares both services. Nothing is deployed until
-the owner applies it. Free-tier terms verified 2026-12-05 against
-Render's docs (D13): backend spins down after 15 idle minutes
-(~1 min wake); static frontend is CDN-served and always on; no
-payment method required; 750 free instance hours/month.
+Two prepared paths; nothing is deployed until the owner applies one:
+
+- **Hugging Face Spaces (recommended — no credit card):** the repo
+  root `Dockerfile` runs frontend + backend in one container on
+  port 7860. Exact steps: `docs/HF_DEPLOY.md`. The YAML block at
+  the very top of this README is the Space metadata HF requires
+  (it renders as a small table on GitHub — harmless).
+- **Render free tier (credit card required):** `render.yaml`
+  declares both services. Note: as of 2026-12-05 Render requires a
+  credit card for identity verification (temporary $1
+  authorization, no charge) before creating any service, even on
+  the free tier. Free-tier terms verified 2026-12-05 against
+  Render's docs (D13): backend spins down after 15 idle minutes
+  (~1 min wake); static frontend is CDN-served and always on;
+  750 free instance hours/month.
+
+### Render steps
 
 Step by step:
 

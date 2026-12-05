@@ -7,3 +7,4 @@ frontend/dist/
 .DS_Store
 *.sqlite3
 backend/staticfiles/
+backend/frontend_dist/

@@ -175,6 +175,16 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
+# Single-container hosting (Hugging Face Spaces, see Dockerfile /
+# docs/HF_DEPLOY.md): when the built React frontend is present, serve
+# it from the same origin via WhiteNoise root. Local development is
+# unaffected — the directory does not exist there, and the Vite dev
+# server serves the frontend instead.
+FRONTEND_DIST = Path(os.environ.get('FRONTEND_DIST', BASE_DIR / 'frontend_dist'))
+if FRONTEND_DIST.is_dir():
+    WHITENOISE_ROOT = FRONTEND_DIST
+    WHITENOISE_INDEX_FILE = True
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
