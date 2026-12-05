@@ -117,16 +117,29 @@ class Route:
 # *array element*, end, rounded distance) both kept the same road
 # twice when vertex density differed and dropped genuinely
 # different corridors that happened to share those three picks.
-# Routes are now compared by resampling each polyline at a
-# consistent distance interval and requiring every resampled point
-# of each route to lie within the tolerance of the other route's
-# polyline (R1: a symmetric, complete comparison — the earlier
-# zip(strict=False) pairing silently discarded the longer route's
-# tail, so a late detour beyond the shorter route's sample count
-# was never compared and a genuinely different alternative was
-# dropped as a "duplicate").
+# R1 replaced it with a symmetric comparison (every point of each
+# route within tolerance of the other route's polyline, both
+# directions — the earlier zip(strict=False) pairing silently
+# discarded the longer route's tail).
+# T2 (third review): R1 compared 1-mile *resamples* of both routes,
+# which can erase a detour apex that falls between sample marks
+# before the comparison ever sees it (0.75 mi apex → 0.40 mi max
+# sampled offset → wrongly merged). The comparison now runs against
+# the ORIGINAL polylines: each route is densified (original vertices
+# kept, long segments subdivided so no gap exceeds
+# COMPARE_SPACING_MILES) and every densified point must lie within
+# DEDUPE_TOLERANCE_MILES - COMPARE_SPACING_MILES / 2 of the other
+# route's original segments. Distance-to-polyline is 1-Lipschitz
+# along a segment, so that sample bound guarantees the whole
+# original polyline is within DEDUPE_TOLERANCE_MILES — an explicit
+# geometric error bound (spacing / 2) below the tolerance, in the
+# conservative direction: routes between the sample bound and the
+# tolerance apart are kept as distinct rather than merged.
 RESAMPLE_INTERVAL_MILES = 1.0
-# Two resampled points farther apart than this are different roads.
+# Densification spacing for the dedupe comparison (T2).
+COMPARE_SPACING_MILES = 0.1
+# Two routes farther apart than this (Hausdorff, original geometry)
+# are different roads.
 DEDUPE_TOLERANCE_MILES = 0.5
 # Provider totals for the same road can differ slightly; routes
 # whose totals differ by more than this are never duplicates.
@@ -243,18 +256,43 @@ def _polyline_within_tolerance(points, polyline, tolerance_miles):
     return True
 
 
-def routes_are_duplicates(first, second):
-    """True when two routes trace the same corridor (F06, R1).
+def _densify_projected(points, spacing_miles):
+    """Projected points with long segments subdivided (T2).
 
-    Both geometries are resampled at ``RESAMPLE_INTERVAL_MILES``.
+    Every original vertex is kept; segments longer than
+    ``spacing_miles`` gain evenly spaced interpolated points so no
+    consecutive gap exceeds the spacing. Unlike resampling, this
+    never removes geometry — a detour apex vertex survives into the
+    comparison exactly where the provider put it.
+    """
+    if len(points) < 2:
+        return list(points)
+    densified = [points[0]]
+    for (ax, ay), (bx, by) in zip(points, points[1:], strict=False):
+        length = math.hypot(bx - ax, by - ay)
+        steps = max(1, math.ceil(length / spacing_miles))
+        for step in range(1, steps + 1):
+            fraction = step / steps
+            densified.append((ax + (bx - ax) * fraction, ay + (by - ay) * fraction))
+    return densified
+
+
+def routes_are_duplicates(first, second):
+    """True when two routes trace the same corridor (F06, R1, T2).
+
     The routes are duplicates only when their provider distances
-    agree within tolerance, their terminals agree, AND every
-    resampled point of each route lies within
-    ``DEDUPE_TOLERANCE_MILES`` of the other route's polyline —
-    checked in both directions, so no part of either geometry
-    (including a longer route's tail) is ever skipped. Routes that
-    share terminals but take different corridors fail the
-    comparison and are preserved.
+    agree within tolerance, their terminals agree, AND each route's
+    ORIGINAL polyline lies within ``DEDUPE_TOLERANCE_MILES`` of the
+    other route's original polyline — checked in both directions,
+    so no part of either geometry (including a longer route's tail
+    or a detour apex between coarse sample marks) is ever skipped.
+    The check densifies each original polyline at
+    ``COMPARE_SPACING_MILES`` (vertices preserved) and requires
+    every densified point within tolerance-minus-half-spacing of
+    the other route's original segments; by the Lipschitz bound
+    that guarantees the full original geometry is within tolerance.
+    Routes that share terminals but take different corridors fail
+    the comparison and are preserved.
     """
     if not first.geometry or not second.geometry:
         return False
@@ -266,24 +304,27 @@ def routes_are_duplicates(first, second):
     )
     if distance_gap > allowed_gap:
         return False
-    resampled_first = resample_geometry(first.geometry)
-    resampled_second = resample_geometry(second.geometry)
     # Endpoints must agree (same terminals within tolerance).
     for point_a, point_b in (
-        (resampled_first[0], resampled_second[0]),
-        (resampled_first[-1], resampled_second[-1]),
+        (first.geometry[0], second.geometry[0]),
+        (first.geometry[-1], second.geometry[-1]),
     ):
         if haversine_miles(point_a[0], point_a[1], point_b[0], point_b[1]) > DEDUPE_TOLERANCE_MILES:
             return False
     reference_lat = (
-        sum(p[0] for p in resampled_first) + sum(p[0] for p in resampled_second)
-    ) / (len(resampled_first) + len(resampled_second))
-    projected_first = _project_miles(resampled_first, reference_lat)
-    projected_second = _project_miles(resampled_second, reference_lat)
+        sum(p[0] for p in first.geometry) + sum(p[0] for p in second.geometry)
+    ) / (len(first.geometry) + len(second.geometry))
+    projected_first = _project_miles(first.geometry, reference_lat)
+    projected_second = _project_miles(second.geometry, reference_lat)
+    sample_tolerance = DEDUPE_TOLERANCE_MILES - COMPARE_SPACING_MILES / 2
     return _polyline_within_tolerance(
-        projected_first, projected_second, DEDUPE_TOLERANCE_MILES
+        _densify_projected(projected_first, COMPARE_SPACING_MILES),
+        projected_second,
+        sample_tolerance,
     ) and _polyline_within_tolerance(
-        projected_second, projected_first, DEDUPE_TOLERANCE_MILES
+        _densify_projected(projected_second, COMPARE_SPACING_MILES),
+        projected_first,
+        sample_tolerance,
     )
 
 
