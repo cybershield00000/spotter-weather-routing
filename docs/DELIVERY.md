@@ -10,11 +10,11 @@ The audit and task sections below preserve earlier engineering history.
 | Item | State | Detail |
 | --- | --- | --- |
 | Repository | Exists; reviewer access pending | [GitHub](https://github.com/cybershield00000/spotter-weather-routing) is private. Confirm the assessor can open the submitted revision. |
-| Hosted app/API | Existing deployment; verify submitted revision | [App](https://spotter-weather-routing-rho.vercel.app) and [health](https://spotter-weather-routing-rho.vercel.app/api/v1/health/) share a Vercel origin. Dated deployment and provider checks are in [E2E_EVIDENCE.md](E2E_EVIDENCE.md). |
-| Final commit and CI | Record at submission | Use the exact submitted GitHub SHA and its [Actions run](https://github.com/cybershield00000/spotter-weather-routing/actions), then match the Vercel deployment to that SHA. Earlier green runs do not establish the final revision's result. |
-| Automated checks | Revision-specific evidence | Backend check/Ruff/pytest and frontend lint/`npm test`/build results belong with the tested commit in the evidence or CI run. Do not substitute a historical test total. |
+| Hosted app/API | Code revision `d26ca0a` verified | [App](https://spotter-weather-routing-rho.vercel.app) and [health](https://spotter-weather-routing-rho.vercel.app/api/v1/health/) share a Vercel origin. Build assets matched the tested source; Pelias and real short/long plans passed. Details are in [E2E_EVIDENCE.md](E2E_EVIDENCE.md). |
+| Code commit and CI | `d26ca0a`, passed | [Main CI run](https://github.com/cybershield00000/spotter-weather-routing/actions/runs/47551877030) passed backend and frontend jobs after [PR #1](https://github.com/cybershield00000/spotter-weather-routing/pull/1). The verification section identifies the tested code tree; this evidence update changes documentation only. |
+| Automated checks | Passed on the verified code tree | 316 backend tests; 41 frontend utility checks and 14 component tests; Django checks/migrations, Ruff, frontend lint and production build passed. Scope and test warnings are in the evidence. |
 | Live integration | Dated observations | Real provider and desktop-browser runs are recorded in [E2E_EVIDENCE.md](E2E_EVIDENCE.md). Route counts, forecasts and recommendations vary by run. |
-| Fresh installation | Historical pass at `1467e40` | Fresh clone, dependency installs, migrations, 164 backend tests, lint/build, health and a real plan passed on 2026-12-05. Weather was rate-limited and reported Unknown. This predates the audit fixes and is not a fresh install of this revision. |
+| Fresh installation | Current source/dependencies verified | Empty Python/frontend dependency directories were installed and checked against the exact tree deployed as `d26ca0a`. GitHub CI separately checked out and installed that commit. The older fresh-clone result at `1467e40` remains historical below. |
 | Physical-phone check | Pending | A desktop browser or mocked Leaflet test does not establish touch/device behavior. |
 | Loom | Pending owner recording | [Outline](LOOM_SCRIPT.md) is ready. Record 5–10 minutes in the owner's voice and verify the final link's access. |
 | Total work time | Unknown | Sessions have dates but no durations. The log cannot establish compliance with the 16-hour work limit; the calendar deadline also needs the original assessment message. |
@@ -54,8 +54,8 @@ does not guarantee three for every trip. Earlier short- and long-trip
 counts remain evidence of their recorded revisions, not a universal
 limit or a promise about the next request.
 
-The current code must be checked against its own CI/deployment
-revision. Independent desktop evidence exists; a physical-phone pass,
+The code deployed as `d26ca0a` has matching CI, build-asset and live
+provider evidence. Independent desktop evidence exists; a physical-phone pass,
 owner-recorded Loom and assessor access to the private repository
 remain outstanding unless a later dated evidence entry closes them.
 Known transport/provider/model limits are in [LIMITATIONS.md](LIMITATIONS.md).

@@ -1,4 +1,135 @@
-# End-to-End Evidence — Backend (task 060) + Frontend (task 079)
+# RouteShield verification evidence
+
+Each section records the revision and conditions it verified. Earlier
+provider counts, browser limitations and test totals are historical;
+they do not describe every later release or every possible trip.
+
+## Review fixes — deployed 2026-12-05
+
+### Revision and automated checks
+
+- Implementation: [`e8027a0`](https://github.com/cybershield00000/spotter-weather-routing/commit/e8027a0f94216aee344b0adde727d1b69b94ad43),
+  merged through [PR #1](https://github.com/cybershield00000/spotter-weather-routing/pull/1).
+- Deployed code revision: [`d26ca0a`](https://github.com/cybershield00000/spotter-weather-routing/commit/d26ca0a5a6d09593c05c0110da5ab570953a6404).
+  Its source tree, `bd7b3924dc19bd38e909d6752afa881efa4b6ca5`, exactly
+  matches the locally tested tree.
+- [Main CI run](https://github.com/cybershield00000/spotter-weather-routing/actions/runs/47551877030):
+  backend and frontend passed. Both the branch and PR checks passed
+  before the merge as well.
+- Fresh Python 3.12 virtual environment and isolated frontend dependency
+  directory: pinned `pip install -r backend/requirements.txt` and
+  `npm ci` succeeded. This local check used a verified source snapshot,
+  not an authenticated fresh Git clone. GitHub CI separately checked out
+  the commit and installed its dependencies.
+- Django migrations and system checks passed. Backend: **316 tests
+  passed**; Ruff passed. The local test run reported 43 warnings for
+  uncollected admin static files and deliberately self-signed loopback
+  HTTPS fixtures; there were no failed tests.
+- Frontend: **41 utility checks and 14 component tests passed**, with
+  lint, TypeScript and the production build passing. Component tests
+  include preserved form state, late results, stale-result labels and
+  recommendation details; Leaflet unit tests still use mocked layers.
+- An independent geometry probe confirmed that same-road backtracking
+  and an out-and-back spur are rejected as optional alternatives, while
+  a genuinely different corridor remains eligible.
+
+### Deployment identity and place search
+
+[Vercel deployment](https://vercel.com/anas-project1/spotter-weather-routing/AepacF4a8QAqGkeFUYWjoSTWB5Dr)
+reported success for `d26ca0a`. The public app's JavaScript and CSS
+matched the fresh same-origin production build byte for byte:
+
+| Asset | SHA-256 |
+| --- | --- |
+| `index-CTrZBDFn.js` | `231723c68e1b057b1b7d6ea2fa5b9ab290a5ab3b09911911613fe8174b22f8c2` |
+| `index-qkMkT1sD.css` | `3e5b547628ef19254e52d63c9bfd386bd69f0c8666737014e8dc036fcb3bc620` |
+
+`GET /api/v1/health/` returned HTTP 200 with `{"status":"ok"}`.
+Explicit Dallas and Houston searches returned HTTP 200 with
+`provider: "ors-pelias"`. No provider credentials were read or exposed
+by this verification. The existing server key was used by the app.
+
+### Live long-trip check
+
+The hosted API was called with the selected Pelias city coordinates:
+Dallas `(32.736212, -96.784359)` to Houston
+`(29.784753, -95.361416)`, departing **2026-12-06 08:00
+America/Chicago**, **20,000 lb**, **50-mile** checkpoint interval.
+These city centroids differ from earlier Nominatim selections, so this
+is a current integration check, not a same-coordinate timing benchmark.
+
+The request returned HTTP 200 in **5.78 seconds**, **210,378 bytes**,
+**three routes**, ETA weather coverage **19/19**, and **49 forecast
+frames**:
+
+| Route | Provider / profile | Miles | Travel time | ETA weather |
+| --- | --- | ---: | ---: | ---: |
+| A | ORS / truck (`driving-hgv`) | 235.48 | 16,523 s | 6/6 |
+| B — recommended | OSRM / car | 233.97 | 15,032.1 s | 6/6 |
+| C — via-route option | OSRM / car | 290.56 | 23,816.4 s | 7/7 |
+
+All three had Low risk in this forecast. Route B won on travel time
+after the preceding risk fields tied. The response disclosed both
+car profiles and the provider-calculated intermediate route. It did
+not claim verified truck restrictions for OSRM routes.
+
+The recorded response was checked independently for finite geometry,
+ordered checkpoint ETAs, risk-mile totals, frame/location alignment,
+recommendation eligibility and the response-size budget. Dedupe kept
+all three geometries, and the optional third route did not simply
+contain an already accepted corridor. These checks passed.
+
+### Live desktop interaction check
+
+The public release was exercised in a real desktop browser at
+**1363 × 936**. Dallas and Fort Worth were selected through the
+explicit search UI. The trip actually displayed **2026-12-05 21:09
+America/Chicago**, **20,000 lb**, with a **25-mile** interval.
+
+| Route | Provider / profile | Displayed miles | Displayed duration |
+| --- | --- | ---: | ---: |
+| A | ORS / truck | 37 | 51 min |
+| B | ORS / truck | 41 | 55 min |
+| C — recommended | OSRM / car | 36 | 48 min |
+
+ETA coverage was **9/9**. The result collapsed the editor, preserved
+the selected place names and focused the results heading. The short
+explanation named the actual travel-time tie-break; the car-profile
+limitation stayed visible outside expandable notes.
+
+Selecting **A → B → C → A** and clicking the shared origin marker
+opened the corresponding route's checkpoint each time. The slider
+moved from **0 to 48 hours and back** with the displayed-hour label
+and coverage updating; the arrival-time recommendation remained
+unchanged. Editing the load to **21,000 lb** displayed the previous-
+result warning, and restoring **20,000 lb** cleared it. Reopening the
+editor preserved values. The desktop document width matched the
+viewport, with no horizontal document overflow observed.
+
+This does not establish physical-phone or native mobile date/time
+picker behavior. The browser automation's date/time fill did not
+persist into React state, so that attempted edit is not counted as a
+successful date/time interaction; the actual displayed trip is
+recorded above. The API's explicit future-dated request was checked
+separately. A focused diagnostic of the actual TripForm component
+confirmed that both input/change event paths update the date/time,
+submitted payload and stale-result state, and preserve those values
+after a load edit. A DOM-only value assignment reproduced the
+automation's reset pattern; no TripForm state defect was reproduced.
+This component diagnostic does not verify a native picker.
+Physical-device input, touch and layout verification,
+the owner's Loom and assessor access remain pending.
+
+Three alternatives succeeded in both recorded trips, including a
+real via-route option in the long trip. This remains conditional on
+roads, provider responses, the detour filters and time budget; it is
+not a guarantee of three options for every origin/destination.
+
+## Earlier verification history
+
+The sections below preserve their original observations. Their older
+test totals, deployment/provider assumptions and verification gaps
+must be read in the context of those revisions.
 
 Sanitized summary of live runs of `POST /api/v1/plan/` through the
 Django test client against real providers (Nominatim geocoding,
