@@ -30,7 +30,23 @@ interface PlaceInputProps {
  * handler additionally requires focus to still be inside the field
  * (utils/searchGuard.ts). A delayed response therefore cannot
  * reopen the suggestion list after the user has moved on.
+ *
+ * R5: search outcomes are an explicit state machine
+ * (idle/searching/results/selected/empty/error) instead of a
+ * `searched` boolean. The boolean stayed true after a successful
+ * selection (showing "No places found" under a valid place),
+ * rendered provider failures as empty results, and Escape closed
+ * the menu without invalidating the in-flight request. Escape now
+ * invalidates exactly like blur-outside.
  */
+
+type SearchStatus =
+  | 'idle'
+  | 'searching'
+  | 'results'
+  | 'selected'
+  | 'empty'
+  | 'error'
 export default function PlaceInput({
   label,
   placeholder,
@@ -40,9 +56,9 @@ export default function PlaceInput({
 }: PlaceInputProps) {
   const [candidates, setCandidates] = useState<GeocodeCandidate[]>([])
   const [open, setOpen] = useState(false)
-  const [searching, setSearching] = useState(false)
-  const [searched, setSearched] = useState(false)
+  const [status, setStatus] = useState<SearchStatus>('idle')
   const [highlighted, setHighlighted] = useState(-1)
+  const searching = status === 'searching'
   const containerRef = useRef<HTMLDivElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const requestIdRef = useRef(0)
@@ -60,11 +76,13 @@ export default function PlaceInput({
   }, [])
 
   // F13: invalidate any in-flight search so its (possibly delayed)
-  // response can never be accepted afterwards.
+  // response can never be accepted afterwards. A search that was
+  // in flight returns to idle; a settled outcome (selected/empty/
+  // error/results) is left for the caller to overwrite.
   function invalidateSearch() {
     abortRef.current?.abort()
     requestIdRef.current += 1
-    setSearching(false)
+    setStatus((current) => (current === 'searching' ? 'idle' : current))
   }
 
   function handleTextChange(text: string) {
@@ -74,10 +92,9 @@ export default function PlaceInput({
     onChange(text, text)
     abortRef.current?.abort()
     requestIdRef.current += 1
-    setSearching(false)
+    setStatus('idle')
     setCandidates([])
     setOpen(false)
-    setSearched(false)
     setHighlighted(-1)
   }
 
@@ -89,7 +106,7 @@ export default function PlaceInput({
     abortRef.current = controller
     const requestId = requestIdRef.current + 1
     requestIdRef.current = requestId
-    setSearching(true)
+    setStatus('searching')
     fetchGeocode(query, controller.signal)
       .then((result) => {
         // F13: drop superseded requests and any result that lands
@@ -104,7 +121,9 @@ export default function PlaceInput({
           return
         }
         setCandidates(result.candidates)
-        setSearched(true)
+        // R5: an empty success is its own state, distinct from a
+        // provider failure and from a completed selection.
+        setStatus(result.candidates.length > 0 ? 'results' : 'empty')
         setHighlighted(result.candidates.length > 0 ? 0 : -1)
         setOpen(result.candidates.length > 0)
       })
@@ -112,12 +131,10 @@ export default function PlaceInput({
         if (err instanceof DOMException && err.name === 'AbortError') return
         if (requestId !== requestIdRef.current) return
         if (!focusedRef.current) return
+        // R5: a failed search is an error, not "no places found".
         setCandidates([])
         setOpen(false)
-        setSearched(true)
-      })
-      .finally(() => {
-        if (requestId === requestIdRef.current) setSearching(false)
+        setStatus('error')
       })
   }
 
@@ -127,6 +144,9 @@ export default function PlaceInput({
     onChange(candidate.name, { lat: candidate.lat, lon: candidate.lon })
     setCandidates([])
     setOpen(false)
+    // R5: 'selected' — the empty-result message must not appear
+    // beneath a valid chosen place.
+    setStatus('selected')
     setHighlighted(-1)
   }
 
@@ -147,6 +167,9 @@ export default function PlaceInput({
         runSearch()
       }
     } else if (event.key === 'Escape') {
+      // R5: Escape invalidates any in-flight search (like blur),
+      // so a late response cannot reopen the menu.
+      invalidateSearch()
       setOpen(false)
     }
   }
@@ -199,9 +222,14 @@ export default function PlaceInput({
       <span className="field-hint" id={hintId}>
         Type a place, then press Enter or Search to look it up.
       </span>
-      {searched && !searching && candidates.length === 0 && (
+      {status === 'empty' && (
         <span className="field-hint" role="status">
           No places found for that search.
+        </span>
+      )}
+      {status === 'error' && (
+        <span className="field-error" role="alert">
+          Place search failed. Please try again.
         </span>
       )}
       {open && candidates.length > 0 && (
