@@ -93,7 +93,7 @@ touching risk logic. Details: `docs/ARCHITECTURE.md`,
   (see `backend/requirements.txt`)
 - Node v24.22.1, React 19.3.1, TypeScript 7.0.2, Vite 8.4.1,
   Leaflet 1.9.4, react-leaflet 5.0.0 (see `frontend/package.json`)
-- Tests/quality: pytest (251 tests), Ruff, oxlint, frontend node test scripts + vitest component tests (`npm test`), GitHub Actions CI (green)
+- Tests/quality: pytest (267 tests), Ruff, oxlint, frontend node test scripts + vitest component tests (`npm test`), GitHub Actions CI (green)
 
 ## Run locally
 
@@ -287,14 +287,16 @@ and `VITE_API_BASE_URL`.
 
 ## Testing
 
-- Backend: 251 pytest tests (risk boundaries, sampling/ETA/timezones,
+- Backend: 267 pytest tests (risk boundaries, sampling/ETA/timezones,
   ranking, provider failures, security hardening, audit regressions
-  F01–F16 and re-audit regressions R1–R4) + Ruff.
+  F01–F16, re-audit regressions R1–R4, third-review regressions
+  T1–T3) + Ruff.
   `cd backend && .venv/bin/python -m pytest -q`
 - Frontend: strict TypeScript build + oxlint + node test scripts
   (timezone formatting, stale-plan detection, search-result guard,
   heatmap aggregation) + vitest component tests (mounted
-  `PlaceInput` with deferred responses).
+  `PlaceInput` with deferred responses; mounted `RouteMap`
+  selection-ordering tests with mocked Leaflet layers).
   `cd frontend && npm run lint && npm test && npm run build`
 - CI: GitHub Actions runs both suites on every push/PR.
 - Live evidence: `docs/E2E_EVIDENCE.md`. Browser E2E gap is

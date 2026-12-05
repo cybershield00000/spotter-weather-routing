@@ -184,7 +184,7 @@ if saved trips/accounts enter scope.
 
 ## Numbers to have ready
 
-- Backend: 251 pytest tests, ruff clean. Frontend: tsc + Vite
+- Backend: 267 pytest tests, ruff clean. Frontend: tsc + Vite
   build + oxlint clean + node/vitest tests. CI runs both on
   every push.
 - Live E2E: Dallas→Houston (1 route, 238 mi), LA→SF (2 routes,

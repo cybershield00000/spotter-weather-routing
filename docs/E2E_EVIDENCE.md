@@ -183,6 +183,14 @@ D22) each carry a regression test that fails on `e2dcf2f`:
 - Suite totals after R1–R5: **251 backend pytest tests**, Ruff
   clean; frontend `npm test` (4 node scripts + 6 vitest component
   tests), oxlint clean, production build green.
+- Suite totals after T1–T3 (third review of `303b72b`, D23):
+  **267 backend pytest tests**, Ruff clean; frontend `npm test`
+  (4 node scripts + 8 vitest component tests incl. RouteMap
+  selection-ordering with mocked Leaflet layers), oxlint clean,
+  production build green. T1 loopback evidence: slow headers,
+  slow gzip, plain drip (HTTP+HTTPS) cancel within 0.30 s budget
+  + 0.15 s; normal/chunked gzip decode correctly. T3 real-Canvas
+  behavior is NOT evidenced here — jsdom/mocked layers only.
 
 ## Live three-route demonstration (2026-12-05)
 

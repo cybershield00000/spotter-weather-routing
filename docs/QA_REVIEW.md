@@ -13,8 +13,10 @@ findings were fixed before commit; Medium items fixed or documented.
 > rounding flipping classifications and rankings (F02), times
 > rendered in the device timezone instead of the trip timezone
 > (F03), and Unknown forecast hours indistinguishable from Low on
-> the heatmap (F11). All F01–F16 findings have since been fixed in
-> Batches A–C with regression tests; see the audit-fix summary in
+> the heatmap (F11). All F01–F16 findings were then addressed in
+> Batches A–C with regression tests (see the second/third
+> corrections below for what later reviews still found partial);
+> see the audit-fix summary in
 > `docs/DELIVERY.md` and decisions D16–D21 in `docs/DECISIONS.md`.
 > The original text below is kept for history and should be read
 > with this correction. Current totals: **229 backend pytest
@@ -34,6 +36,23 @@ findings were fixed before commit; Medium items fixed or documented.
 > component tests, Ruff/oxlint clean, production build green.
 > Still not claimed: real-phone verification, cross-instance
 > geocoder rate coordination, three routes on long trips.
+>
+> **Third correction (2026-12-05, review of `303b72b`):** a third
+> independent review verified the R1–R6 fixes in their original
+> cases and proved three remaining gaps: dedupe resampling could
+> erase a 0.75 mi detour apex (T2), deadline cancellation arrived
+> late for slow headers (0.77 s) and slow gzip (0.55 s) against a
+> 0.30 s budget (T1), and selected-route marker priority did not
+> follow selection changes (T3). Those are fixed as T1–T3
+> (decision D23) with regression tests that fail on `303b72b`
+> (`backend/tests/test_followup_303b72b.py`,
+> `frontend/tests/route-map.test.tsx`). Current totals: **267
+> backend pytest tests**, frontend node scripts + 8 vitest
+> component tests, Ruff/oxlint clean, production build green.
+> Still not claimed: real-phone verification, real-browser
+> Canvas hit-testing for T3 (component tests use mocked Leaflet
+> layers in jsdom), cross-instance geocoder rate coordination,
+> three routes on long trips.
 
 ## Findings
 

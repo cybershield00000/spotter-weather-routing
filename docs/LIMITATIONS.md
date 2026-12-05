@@ -93,10 +93,16 @@ reports, or driver judgment.
   (validation, caps, batching, caching) but a traffic spike could
   still trip this platform rule.
 - Worst-case plan latency: a single plan request is bounded by a
-  50 s end-to-end deadline (D17) with a total transport deadline
-  per provider attempt (streamed reads, R2/D22) before returning
-  a structured error or Unknown-weather result (typical: ~5 s).
-  The frontend times out after 120 s with an explanatory message.
+  50 s end-to-end deadline (D17). Per provider attempt, a total
+  transport deadline covers connect, response headers and
+  compressed body download: a watchdog thread shuts down the
+  attempt's sockets at budget expiry and gzip/deflate bodies are
+  decompressed explicitly over clock-checked reads (T1/D23,
+  loopback-verified HTTP+HTTPS). Connect and TLS-handshake
+  phases are bounded by the socket timeout (= attempt budget)
+  rather than the watchdog. Exhaustion returns a structured
+  error or Unknown-weather result (typical: ~5 s). The frontend
+  times out after 120 s with an explanatory message.
 - Free-tier CPU/RAM (shared vCPU, 512 MB) limits concurrency;
   gunicorn runs 2 workers. This is assessment-scale capacity.
 
@@ -117,7 +123,11 @@ reports, or driver judgment.
   Testing Library suite with mounted `PlaceInput` tests
   (deferred responses: select/empty/error/Escape/blur). There is
   still no Playwright/real-browser automation; jsdom is not a
-  real browser. Backend logic is covered by 251 pytest tests.
+  real browser. Since T3 there are also mounted `RouteMap`
+  selection-ordering tests with mocked Leaflet layers — they
+  prove the component calls `bringToFront` on selection change,
+  not real Canvas hit-testing. Backend logic is covered by 267
+  pytest tests.
 - Provider behavior is tested with fixtures/mocks plus live
   spot-checks; live weather values are time-dependent and cannot
   be regression-tested deterministically.
@@ -131,7 +141,7 @@ reports, or driver judgment.
   after idle. The real-browser pass above is still owed.
 - **No real-phone test has been run.** Mobile layout (stacked
   column, 55svh map) is verified by CSS/code inspection only.
-- **Geocoding rate control is per-instance (F07/D19, R3/D22).**
+- **Geocoding rate control is per-instance (F07/D19, R3/D22, still unresolved after D23).**
   Explicit search + caching + a per-attempt limiter (retries
   included) bound each serverless instance's Nominatim traffic,
   but instances do not share memory, so a global 1 request/second

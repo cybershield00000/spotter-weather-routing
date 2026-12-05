@@ -34,8 +34,11 @@ rate gate, total transport deadline, explicit search states +
 component tests, weather-data normalization, docs alignment.
 Live 3-route demonstration (Dallas→Fort Worth, 2 ORS HGV + 1
 disclosed OSRM car) recorded in `docs/E2E_EVIDENCE.md`.
+Third review of `303b72b` (T1–T3: total cancellation incl.
+headers/compressed bodies, original-geometry dedupe, Leaflet
+selection ordering) fixed under D23.
 Per-finding evidence table: `docs/DELIVERY.md`. Current totals:
-251 backend pytest tests + frontend node/vitest tests, CI green
+267 backend pytest tests + frontend node/vitest tests, CI green
 on main. Still owed before submission: real-browser pass, Loom
 recording (owner), assessor repo access (owner). No real-phone
 verification is claimed.

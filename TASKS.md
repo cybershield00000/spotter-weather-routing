@@ -192,6 +192,18 @@ green. Still owed (owner actions, unchanged): real-browser pass,
 Loom recording (096/100), assessor repo access, submission (100).
 No real-phone test has been run.
 
+Current status after T1–T3 (third review of `303b72b`, D23):
+**267 backend pytest tests passing**, ruff clean; frontend
+oxlint clean, node test scripts + 8 vitest component tests
+passing (`npm test`, in CI), production build green. T1: total
+cancellation covers headers + compressed bodies (watchdog socket
+shutdown + explicit decompression, loopback HTTP+HTTPS verified).
+T2: dedupe compares original geometry (densified, explicit error
+bound). T3: `bringToFront` layer ordering on selection change
+(mocked-layer component tests; real-browser Canvas check still
+owed). Still unresolved (not claimed): aggregate Nominatim rate
+across serverless instances; no real-phone test.
+
 ## Time log
 - 2026-12-05: Phase 1 docs & environment check (session 1)
 - 2026-12-05: Phase 2 backend/frontend foundation (session 2)
@@ -206,3 +218,4 @@ No real-phone test has been run.
 - 2026-12-05: Deployment + ORS key + live fixes (Vercel live, 022/087/088/090 done; ORS host migration + alternatives cap fix, D15)
 - 2026-12-05: Audit fixes F01–F16 (Batches A–C: decision correctness, routing/provider reliability, UI/API/docs; 229 backend tests + frontend node tests)
 - 2026-12-05: Re-audit fixes R1–R6 (complete dedupe, per-attempt rate gate, total transport deadline, search states + component tests, weather normalization, docs; 251 backend tests + frontend node/vitest tests)
+- 2026-12-05: Third-review fixes T1–T3 (watchdog total cancellation incl. headers/compressed bodies, original-geometry dedupe, Leaflet bringToFront selection ordering, docs D23; 267 backend tests + frontend node/vitest tests)

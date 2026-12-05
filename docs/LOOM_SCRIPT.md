@@ -115,7 +115,7 @@ Show: repo tree (GitHub or editor), `docs/ARCHITECTURE.md` flow.
 
 Show: terminal test run (or CI green check), `docs/E2E_EVIDENCE.md`.
 
-> "The backend has 251 pytest tests: every official threshold
+> "The backend has 267 pytest tests: every official threshold
 > boundary, checkpoint sampling, timezone and DST handling,
 > ranking tie-breaks, provider failures like timeouts and rate
 > limits, plus regressions from two independent audits. Ruff,

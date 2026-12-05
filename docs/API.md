@@ -184,8 +184,10 @@ Deadline (F08): one 50 s monotonic budget (`PLAN_DEADLINE_SECONDS`,
 `Retry-After` (seconds or HTTP-date) is never shortened; when it
 exceeds the remaining budget the error carries
 `retry_after_seconds` instead of retrying early. Each provider
-attempt also has a total transport deadline (connect + download,
-streamed reads, R2/D22), and the plan pipeline checks the budget
+attempt also has a total transport deadline covering connect,
+response headers and compressed body download (watchdog socket
+shutdown + explicit decompression, T1/D23), and the plan
+pipeline checks the budget
 between stages and before serialization — exhaustion there
 returns 504 `deadline_exceeded`. Weather batches are
 partial-success (F10): a failed batch makes only its locations

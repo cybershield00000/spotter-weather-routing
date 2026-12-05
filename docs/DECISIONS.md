@@ -383,3 +383,52 @@ Each decision: problem, options, chosen approach, reason.
   a regression test that fails on e2dcf2f
   (`backend/tests/test_reaudit_fixes.py`,
   `frontend/tests/place-input.test.tsx`).
+
+## D23. Third-review follow-up T1–T3 (review of 303b72b)
+- Decision (T2/F06, supersedes D22's R1 mechanism): dedupe
+  compares ORIGINAL polylines. Each route is densified (original
+  vertices kept, segments subdivided to at most 0.1 mi) and every
+  densified point must lie within tolerance minus half-spacing
+  (0.45 mi) of the other route's original segments
+  (grid-indexed). Distance-to-polyline is 1-Lipschitz along a
+  segment, so the full original geometry is then within the
+  0.5 mi tolerance — an explicit error bound (0.05 mi) below the
+  tolerance, conservative in direction (routes 0.45–0.5 mi apart
+  stay distinct). 1-mile resampling is no longer used for dedupe:
+  it erased a 0.75 mi detour apex between sample marks
+  (max sampled offset 0.40 mi) and merged two different routes.
+- Decision (T1/F08, supersedes D22's R2 mechanism): per-attempt
+  total cancellation = a watchdog thread that `shutdown()`s the
+  attempt's registered sockets when the budget expires, plus
+  explicit gzip/deflate decompression over
+  `read1(decode_content=False)` with per-read clock checks.
+  Sockets are registered by one-time wrappers on urllib3's
+  `HTTPConnection.connect` / `HTTPSConnection.connect`, active
+  only while a per-attempt registry is set in a context variable;
+  HTTPS registers the final SSLSocket (the pre-TLS socket object
+  is detached and cannot be shut down). This covers response
+  headers and compressed bodies, verified on real loopback
+  HTTP+HTTPS at a 0.30 s budget (all six review cases cancel
+  within budget + 0.15 s). Connect is bounded by the socket
+  timeout (= attempt budget); a trickling TLS handshake is
+  bounded per-recv by the same timeout, not by the watchdog
+  (registration happens when connect returns). Retry-After
+  handling (D17) is unchanged. The 60 s `maxDuration` correction
+  from D22 stands.
+- Decision (T3/F13): selected-route layer priority uses real
+  Leaflet ordering — `bringToFront()` on the selected route's
+  polyline and checkpoint markers in an effect on selection
+  change; JSX sort is retained only for first-render order.
+  Verified by mounted component tests with mocked react-leaflet
+  layers (A→B→C→A); jsdom with mocked layers is not real Canvas
+  hit-testing, so a real-browser check is still owed.
+- Reason: the third independent review of `303b72b` proved each
+  gap with a counterexample (unsampled 0.75 mi apex merged; slow
+  headers 0.77 s and slow gzip 0.55 s against a 0.30 s budget;
+  shared-destination click opening route A after selecting B).
+  Each fix has regression tests that fail on `303b72b`
+  (`backend/tests/test_followup_303b72b.py`,
+  `frontend/tests/route-map.test.tsx`).
+- Unresolved (unchanged): aggregate Nominatim rate across
+  serverless instances is still not enforced (per-process gate
+  only, D22); no real-phone pass yet. Neither is claimed solved.

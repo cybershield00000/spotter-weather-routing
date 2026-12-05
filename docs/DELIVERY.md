@@ -13,9 +13,9 @@ Report date: 2026-12-05. Status values: Verified / Pending / Blocked.
 | Health Check | Verified (hosted) | `GET https://spotter-weather-routing-rho.vercel.app/api/v1/health/` → `{"status":"ok"}` verified live 2026-12-05 (also verified locally under gunicorn) |
 | Loom Video | Pending (owner action) | Script ready (`docs/LOOM_SCRIPT.md`); owner records in their own voice (task 096) |
 | Final Commit SHA | Verified | See `git log` on GitHub for the current tip SHA (deployment + ORS fixes after `69df2f4`: `bd6f7c3`, `7e5cee5`, `fa863b6`, `c807c64`, `a330a5e`, plus docs/fix commits) |
-| Automated Tests | Verified | Backend 251 pytest passed, Ruff clean; frontend oxlint clean, node test scripts + vitest component tests pass (`npm test`), `tsc` + Vite production build passes; GitHub Actions CI green on main (latest runs verified 2026-12-05) |
+| Automated Tests | Verified | Backend 267 pytest passed, Ruff clean; frontend oxlint clean, node test scripts + 8 vitest component tests pass (`npm test`), `tsc` + Vite production build passes; GitHub Actions CI green on main (latest runs verified 2026-12-05) |
 | Live Integration Test | Verified | Real provider runs (OSRM/Nominatim/Open-Meteo): Dallas→Houston, LA→SF, Dallas→Denver — see `docs/E2E_EVIDENCE.md` |
-| Clean-room Restart Test (098) | Passed — 2026-12-05 | Owner approved running the test despite the execution-risk flag. Fresh clone at commit `1467e40`: backend venv + install + migrations OK, **164 pytest passed**, ruff clean, frontend `npm ci` + production build OK, `GET /api/v1/health/` returned `{"status":"ok"}`, live `POST /api/v1/plan/` Dallas→Houston returned HTTP 200 with 1 real route (238.48 mi, 11 checkpoints, OSRM); weather provider was rate-limited at that moment and honestly reported Unknown (no fabrication). Temp clone removed after the test |
+| Clean-room Restart Test (098) | Passed — 2026-12-05 | Owner approved running the test despite the execution-risk flag. Fresh clone at commit `1467e40`: backend venv + install + migrations OK, **164 pytest passed**, ruff clean, frontend `npm ci` + production build OK, `GET /api/v1/health/` returned `{"status":"ok"}`, live `POST /api/v1/plan/` Dallas→Houston returned HTTP 200 with 1 real route (238.48 mi, 11 checkpoints, OSRM); weather provider was rate-limited at that moment and honestly reported Unknown (no fabrication). Temp clone removed after the test. **Historical evidence at commit `1467e40` — predates the audit fixes; not a fresh install of current HEAD** |
 | Known Limitations | Verified (documented) | `docs/LIMITATIONS.md` |
 | Unfinished Requirements | Pending (owner actions) | Only task 100 (Loom recording + submission, explicit owner approval) — see below. Tasks 022, 087/088, 090, 098 all done 2026-12-05 |
 | Total Work Time | In progress vs budget | 8 sessions logged 2026-12-05 (Phases 1–8) + Phase 9–10 session; see `TASKS.md` time log. Spotter budget: ≤4 days, ≤16 work hours |
@@ -61,9 +61,10 @@ production preview, real-browser pass still pending).
 R10 (hosted app) is live on Vercel; R11 (Loom) script is ready
 and recording is the owner's (part of task 100). R12 (budget) tracked in `TASKS.md`.
 
-Test evidence: 251 backend tests (threshold boundaries, sampling,
+Test evidence: 267 backend tests (threshold boundaries, sampling,
 timezones/DST, ranking, provider failures, security, audit
-regressions F01–F16 and re-audit regressions R1–R4), frontend
+regressions F01–F16, re-audit regressions R1–R4, third-review
+regressions T1–T3), frontend
 build+lint+node tests+vitest component tests green, live
 E2E runs in `docs/E2E_EVIDENCE.md`, QA review in
 `docs/QA_REVIEW.md` (see its post-audit correction), security
@@ -82,14 +83,14 @@ Decisions: `docs/DECISIONS.md` D16–D21.
 | F03 Device timezone in displays | Trip timezone passed to all formatters; tz label shown | `frontend/tests/format-timezone.test.mjs` |
 | F04 Mixed truck/car profiles unlabeled | Per-route provider/profile/timing/limitations; weather-comparison wording (D20) | `tests/test_batch_b_routing.py`, cards/popups |
 | F05 Three alternatives unproven; ORS fallback | Error-2004 single-HGV retry; **live 3-route demo 2026-12-05** (Dallas→Fort Worth: 2 ORS HGV + 1 disclosed OSRM car, ETA coverage 9/9); live long trips still 1–2 routes, honestly warned | `tests/test_batch_b_routing.py`, `docs/E2E_EVIDENCE.md` |
-| F06 Fragile route dedupe | Resampled-geometry comparison with tolerance; **completed by R1** (symmetric complete comparison — re-audit found the zip pairing discarded the longer route's tail) | `tests/test_batch_b_routing.py`, `tests/test_reaudit_fixes.py` |
+| F06 Fragile route dedupe | Original-geometry comparison (densified, vertices preserved, explicit 0.05 mi error bound); R1 fixed the discarded tail, **T2 fixed 1-mile resampling erasing detour apexes** (D23) | `tests/test_batch_b_routing.py`, `tests/test_reaudit_fixes.py`, `tests/test_followup_303b72b.py` |
 | F07 Nominatim autocomplete policy | Explicit search only + cache + per-instance rate control (D19); **completed by R3** (gate applied to every attempt incl. retries) | `tests/test_batch_b_reliability.py`, `tests/test_reaudit_fixes.py`, `PlaceInput.tsx` |
-| F08 Unbounded retries/deadline | 50 s monotonic deadline (2 s reserve), Retry-After honored (D17); **completed by R2** (total transport deadline via streamed reads + plan-stage budget checks) | `tests/test_batch_b_reliability.py`, `tests/test_reaudit_fixes.py` |
+| F08 Unbounded retries/deadline | 50 s monotonic deadline (2 s reserve), Retry-After honored (D17); R2 added streamed-read total deadline + plan-stage checks; **T1 added watchdog socket-shutdown cancellation covering headers + compressed bodies and explicit decompression** (D23) | `tests/test_batch_b_reliability.py`, `tests/test_reaudit_fixes.py`, `tests/test_followup_303b72b.py`, `tests/test_http_streaming_regression.py` |
 | F09 Response over hosting limit | Normalized payload + 4,000,000-byte budget, loud failure (D18) | `tests/test_batch_b_payload.py` |
 | F10 One failed weather batch discards all | Partial results kept; only failed locations Unknown | `tests/test_batch_b_reliability.py` |
 | F11 Unknown vs Low indistinguishable | Per-frame coverage; gray "?" Unknown markers; ETA vs displayed-hour coverage labeled | Backend frames + `ForecastStrip.tsx`/`HeatmapLayer.tsx` |
 | F12 Stale results unlabeled | Input-snapshot binding; "Previous result" banner/chip/popups/badge (D21) | `frontend/tests/stale-plan.test.mjs` |
-| F13 Layout stretch + late search results | Viewport-bounded desktop layout, `invalidateSize()` on resize; search invalidation on blur/select/submit (D21); **completed by R5** (explicit search states, Escape invalidation, mounted component tests) | `frontend/tests/search-guard.test.mjs`, `frontend/tests/place-input.test.tsx`, CSS/code inspection — **no real-phone test** |
+| F13 Layout stretch + late search results | Viewport-bounded desktop layout, `invalidateSize()` on resize; search invalidation on blur/select/submit (D21); **completed by R5** (explicit search states, Escape invalidation, mounted component tests); **T3 added real Leaflet `bringToFront` ordering on selection change** (mocked-layer component tests; real-browser Canvas check still owed) | `frontend/tests/search-guard.test.mjs`, `frontend/tests/place-input.test.tsx`, `frontend/tests/route-map.test.tsx`, CSS/code inspection — **no real-phone test** |
 | F14 Heatmap order/duplication dependence | Per-location aggregation, max rule, "approximated corridor samples" wording (D21) | `frontend/tests/heatmap-aggregate.test.mjs` |
 | F15 Client errors → HTTP 500 | DRF statuses preserved (400/415), explicit 413, 500 + `request_id` (D21) | `tests/test_batch_c_http_errors.py` |
 | F16 Docs/evidence overstated | This summary; README/TASKS/TRACEABILITY/QA/LIMITATIONS/E2E/DECISIONS/API aligned to the deployed revision | This file set |
@@ -111,8 +112,28 @@ regression test that fails on `e2dcf2f`:
 | R6 Completion claims overstated | This section; counts/limits aligned across docs | This file set |
 
 Also fixed: the desktop `.route-map` `min-height: 320px` cascade
-override (now mobile-scoped) and selected-route marker click
-priority at shared endpoints.
+override (now mobile-scoped). Selected-route marker click
+priority at shared endpoints was only partially fixed then
+(first render only); T3 below completes it.
+
+
+### Third-review follow-up (T1–T3, 2026-12-05)
+
+A third independent review of commit `303b72b` verified the
+R1–R6 fixes in their original cases and proved three remaining
+gaps. All were addressed (decision D23), each with regression
+tests that fail on `303b72b`:
+
+| Finding | Fix | Evidence |
+|---|---|---|
+| T2 (F06) 1-mile resampling erased a 0.75 mi detour apex before dedupe | Compare original polylines: densify (vertices kept, ≤0.1 mi gaps), sample tolerance = tolerance − spacing/2 (explicit bound) | `tests/test_followup_303b72b.py` (0.75 mi apex kept in either order; 0.9 mi + density/signature cases still pass) |
+| T1 (F08) Cancellation late for slow headers (0.77 s) and slow gzip (0.55 s) vs 0.30 s budget | Watchdog thread `shutdown()`s the attempt's registered sockets at budget expiry (connect()-wrapper registry, SSLSocket for HTTPS) + explicit gzip/deflate decompression over per-read clock-checked reads | `tests/test_followup_303b72b.py` (all six loopback cases + HTTPS variants, elapsed < budget + 0.15 s), `tests/test_http_streaming_regression.py` |
+| T3 (F13) Marker priority didn't follow selection changes (JSX sort only) | `bringToFront()` on selected route's polyline + markers in an effect on selection change | `frontend/tests/route-map.test.tsx` (mounted, mocked Leaflet layers, A→B→C→A) — **jsdom ≠ real Canvas; real-browser check still owed** |
+
+Still unresolved after T1–T3 (not claimed solved): aggregate
+Nominatim rate across serverless instances (per-process gate
+only); connect/TLS-handshake phases bounded by socket timeout
+rather than the watchdog; no real-phone or real-browser pass yet.
 
 Remaining honest limitations after the fixes: no real-phone test;
 the F07 rate limiter is per-instance on serverless (cross-instance
@@ -141,7 +162,7 @@ repo access remain owner actions — neither is claimed done.
 - 095 Demo scenario — **Done** (`docs/DEMO.md`)
 - 096 Loom script — **Done** (script only; recording is the owner's)
 - 097 Interview guide — **Done** (`docs/INTERVIEW.md`)
-- 098 Clean-room restart test — **Done (2026-12-05)** (owner approved despite the execution-risk flag; fresh clone at `1467e40`: 164 pytest passed, ruff clean, frontend build green, health `{"status":"ok"}`, live plan Dallas→Houston HTTP 200 with a real 238.48 mi route)
+- 098 Clean-room restart test — **Done (2026-12-05)** (owner approved despite the execution-risk flag; fresh clone at `1467e40`: 164 pytest passed, ruff clean, frontend build green, health `{"status":"ok"}`, live plan Dallas→Houston HTTP 200 with a real 238.48 mi route; historical at that commit, not re-run on current HEAD)
 - 099 Final delivery report — **Done** (this file)
 - 100 Submission — **Not done (owner action, explicit approval required)** — steps below
 
@@ -169,7 +190,7 @@ cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 cd ../frontend && npm ci && npm run lint && npm run build
 ```
 
-Expected: 251 tests pass (current suite), lint/build green, health returns
+Expected: 267 tests pass (current suite), lint/build green, health returns
 `{"status":"ok"}`. Any failure = fix in the main repo, push, and
 re-run from a fresh clone. Never commit the temp `.env`.
 
