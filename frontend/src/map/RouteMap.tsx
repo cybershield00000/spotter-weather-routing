@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo } from 'react'
+import { memo, useEffect, useMemo, useRef } from 'react'
 import L from 'leaflet'
 import {
   CircleMarker,
@@ -151,6 +151,24 @@ function RouteMap({
     return plan.routes.findIndex((route) => route.id === selectedRouteId)
   }, [plan, selectedRouteId])
 
+  // T3: JSX order does not reorder already-mounted Leaflet Canvas
+  // layers — keyed react-leaflet layers stay mounted across
+  // selection changes, so sorting the marker array only ever
+  // ordered the first render. Keep layer refs and apply real
+  // Leaflet ordering whenever the selection changes: selected
+  // route's polyline first, then its checkpoint markers, so the
+  // selected route's markers win clicks at shared endpoints.
+  const polylineRefs = useRef(new Map<string, L.Polyline>())
+  const markerRefs = useRef(new Map<string, L.CircleMarker>())
+  useEffect(() => {
+    if (!plan || selectedIndex < 0) return
+    const route = plan.routes[selectedIndex]
+    polylineRefs.current.get(route.id)?.bringToFront()
+    route.checkpoints.forEach((_checkpoint, cpIndex) => {
+      markerRefs.current.get(`${route.id}-${cpIndex}`)?.bringToFront()
+    })
+  }, [plan, selectedIndex])
+
   return (
     <MapContainer
       center={US_CENTER}
@@ -179,6 +197,10 @@ function RouteMap({
         return (
           <Polyline
             key={route.id}
+            ref={(layer) => {
+              if (layer) polylineRefs.current.set(route.id, layer)
+              else polylineRefs.current.delete(route.id)
+            }}
             positions={route.geometry}
             pathOptions={{
               color: routeColor(index),
@@ -207,8 +229,9 @@ function RouteMap({
           </Polyline>
         )
       })}
-      {/* Selected route's markers render last so they win clicks at
-          shared endpoints (re-audit secondary usability note). */}
+      {/* Selected route's markers render last (initial mount order)
+          and are brought to front on selection change (T3 effect
+          above), so they win clicks at shared endpoints. */}
       {plan?.routes
         .map((route, index) => ({ route, index }))
         .sort(
@@ -221,6 +244,11 @@ function RouteMap({
           return (
             <CircleMarker
               key={`${route.id}-${cpIndex}`}
+              ref={(layer) => {
+                const key = `${route.id}-${cpIndex}`
+                if (layer) markerRefs.current.set(key, layer)
+                else markerRefs.current.delete(key)
+              }}
               center={[checkpoint.lat, checkpoint.lon]}
               radius={selected ? 7 : 5}
               pathOptions={{
