@@ -1,0 +1,300 @@
+"""Phase 3 tests: providers, geometry, distance, timing, geocoding, plan.
+
+All provider HTTP is mocked with recorded-style fixtures; no live
+network calls are made in tests.
+"""
+
+from datetime import UTC, datetime
+from unittest.mock import Mock, patch
+
+import pytest
+from rest_framework.test import APIClient
+
+from planner.routing import geocoding, providers
+from planner.routing.models import (
+    Route,
+    cumulative_distances_miles,
+    dedupe_routes,
+    geojson_to_latlon,
+    haversine_miles,
+)
+
+DEPARTURE = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
+
+# Dallas (32.7767,-96.7970) -> Houston (29.7604,-95.3698), GeoJSON [lon, lat]
+OSRM_ROUTE_A = {
+    'distance': 362000.0,  # meters
+    'duration': 12600.0,
+    'geometry': {
+        'type': 'LineString',
+        'coordinates': [
+            [-96.7970, 32.7767],
+            [-96.7970, 32.7767],  # consecutive duplicate, must be dropped
+            [-96.0, 31.5],
+            [-95.3698, 29.7604],
+        ],
+    },
+}
+OSRM_ROUTE_B = {
+    'distance': 380000.0,
+    'duration': 13500.0,
+    'geometry': {
+        'type': 'LineString',
+        'coordinates': [[-96.7970, 32.7767], [-95.8, 31.0], [-95.3698, 29.7604]],
+    },
+}
+OSRM_RESPONSE = {'code': 'Ok', 'routes': [OSRM_ROUTE_A, OSRM_ROUTE_B, dict(OSRM_ROUTE_A)]}
+
+ORS_RESPONSE = {
+    'features': [
+        {
+            'properties': {'summary': {'distance': 362000.0, 'duration': 12600.0}},
+            'geometry': {
+                'type': 'LineString',
+                'coordinates': [[-96.7970, 32.7767], [-96.0, 31.5], [-95.3698, 29.7604]],
+            },
+        }
+    ]
+}
+
+NOMINATIM_RESPONSE = [
+    {
+        'display_name': 'Dallas, Dallas County, Texas, United States',
+        'lat': '32.7767',
+        'lon': '-96.7970',
+        'address': {'city': 'Dallas', 'state': 'Texas', 'country': 'United States'},
+    },
+    {
+        'display_name': 'Dallas, Polk County, Oregon, United States',
+        'lat': '44.9198',
+        'lon': '-123.3150',
+        'address': {'city': 'Dallas', 'state': 'Oregon', 'country': 'United States'},
+    },
+]
+
+
+def _mock_response(payload, status_code=200):
+    response = Mock()
+    response.status_code = status_code
+    response.json.return_value = payload
+    return response
+
+
+# --- 028 geometry ---
+
+def test_geojson_to_latlon_swaps_and_dedupes():
+    points = geojson_to_latlon(OSRM_ROUTE_A['geometry']['coordinates'])
+    assert points[0] == (32.7767, -96.7970)  # (lat, lon), not swapped back
+    assert points[-1] == (29.7604, -95.3698)
+    assert len(points) == 3  # consecutive duplicate dropped
+
+
+# --- 029 cumulative distance ---
+
+def test_cumulative_distance_monotonic():
+    points = [(32.7767, -96.7970), (31.5, -96.0), (29.7604, -95.3698)]
+    cumulative = cumulative_distances_miles(points)
+    assert cumulative[0] == 0.0
+    assert cumulative == sorted(cumulative)
+    direct = haversine_miles(32.7767, -96.7970, 29.7604, -95.3698)
+    assert cumulative[-1] > direct  # path via midpoint is longer than straight line
+    assert 200 < cumulative[-1] < 280  # Dallas-Houston is ~225 mi straight
+
+
+# --- 027/026 provider parsing + dedupe ---
+
+def test_osrm_parse_and_dedupe():
+    routes = providers.OSRMProvider.parse_response(OSRM_RESPONSE)
+    assert len(routes) == 2  # duplicate of route A removed (task 026)
+    first = routes[0]
+    assert first.provider == 'osrm'
+    assert first.distance_miles == pytest.approx(362000 / 1609.344, rel=1e-6)
+    assert first.geometry[0] == (32.7767, -96.7970)
+
+
+def test_osrm_single_route():
+    routes = providers.OSRMProvider.parse_response({'code': 'Ok', 'routes': [OSRM_ROUTE_B]})
+    assert len(routes) == 1
+
+
+def test_osrm_no_route_raises():
+    with pytest.raises(providers.NoRouteError):
+        providers.OSRMProvider.parse_response({'code': 'NoRoute', 'routes': []})
+
+
+def test_ors_parse():
+    routes = providers.OpenRouteServiceProvider.parse_response(ORS_RESPONSE)
+    assert len(routes) == 1
+    assert routes[0].provider == 'openrouteservice'
+    assert routes[0].duration_seconds == 12600.0
+
+
+def test_dedupe_routes_direct():
+    route = Route(
+        id='a', geometry=[(1.0, 2.0), (3.0, 4.0)], distance_miles=10,
+        duration_seconds=100, provider='osrm',
+    )
+    twin = Route(
+        id='b', geometry=[(1.0, 2.0), (3.0, 4.0)], distance_miles=10,
+        duration_seconds=100, provider='osrm',
+    )
+    assert len(dedupe_routes([route, twin])) == 1
+
+
+# --- 030 timing ---
+
+def test_eta_proportional_and_monotonic():
+    route = providers.OSRMProvider.parse_response(OSRM_RESPONSE)[0]
+    assert route.timing_is_estimate is True
+    etas = [route.eta_at_point(i, DEPARTURE) for i in range(len(route.geometry))]
+    assert etas == sorted(etas)
+    assert etas[0] == DEPARTURE
+    assert etas[-1] == route.arrival_at(DEPARTURE)
+
+
+def test_eta_uses_provider_times_when_present():
+    route = Route(
+        id='x', geometry=[(0.0, 0.0), (0.0, 1.0), (0.0, 2.0)],
+        distance_miles=100, duration_seconds=3600, provider='test',
+        point_elapsed_seconds=[0, 600, 3600],
+    )
+    assert route.timing_is_estimate is False
+    assert (route.eta_at_point(1, DEPARTURE) - DEPARTURE).total_seconds() == 600
+
+
+# --- 025 provider selection (mocked HTTP) ---
+
+def test_get_routes_osrm_default_without_key(monkeypatch):
+    monkeypatch.delenv('ROUTING_API_KEY', raising=False)
+    with patch.object(
+        providers.requests, 'get', return_value=_mock_response(OSRM_RESPONSE)
+    ) as mock_get:
+        routes, warnings = providers.get_routes((32.7767, -96.7970), (29.7604, -95.3698))
+    assert mock_get.called
+    assert len(routes) == 2
+    assert any('returned 2 distinct' in w for w in warnings)  # task 026 warning
+
+
+def test_get_routes_ors_when_key_set(monkeypatch):
+    monkeypatch.setenv('ROUTING_API_KEY', 'test-key-not-real')
+    with patch.object(
+        providers.requests, 'post', return_value=_mock_response(ORS_RESPONSE)
+    ) as mock_post:
+        routes, _ = providers.get_routes((32.7767, -96.7970), (29.7604, -95.3698))
+    assert mock_post.called
+    assert routes[0].provider == 'openrouteservice'
+
+
+# --- 023 geocoding ---
+
+def test_geocode_candidates():
+    with patch.object(
+        geocoding.requests, 'get', return_value=_mock_response(NOMINATIM_RESPONSE)
+    ):
+        candidates = geocoding.geocode('Dallas')
+    assert len(candidates) == 2
+    assert candidates[0]['city'] == 'Dallas'
+    assert candidates[0]['state'] == 'Texas'
+    assert candidates[0]['lat'] == pytest.approx(32.7767)
+
+
+def test_geocode_empty_query():
+    with pytest.raises(geocoding.GeocodingError):
+        geocoding.geocode('  ')
+
+
+# --- API: geocode endpoint + plan (mocked services) ---
+
+@pytest.fixture
+def client():
+    return APIClient()
+
+
+def test_geocode_endpoint(client):
+    candidate = {
+        'name': 'Dallas, TX', 'lat': 32.7767, 'lon': -96.7970,
+        'city': 'Dallas', 'state': 'Texas', 'country': 'United States',
+    }
+    with patch('planner.api.views.geocode', return_value=[candidate]):
+        response = client.get('/api/v1/geocode/', {'q': 'Dallas'})
+    assert response.status_code == 200
+    assert response.json()['candidates'][0]['city'] == 'Dallas'
+
+
+def test_geocode_endpoint_requires_q(client):
+    assert client.get('/api/v1/geocode/').status_code == 400
+
+
+VALID_PAYLOAD = {
+    'origin': 'Dallas, TX',
+    'destination': 'Houston, TX',
+    'departure_at': '2026-12-06T08:00:00Z',
+    'load_lb': 20000,
+    'sampling_interval_miles': 25,
+}
+
+
+def _fake_routes():
+    return providers.OSRMProvider.parse_response(OSRM_RESPONSE)
+
+
+def test_plan_returns_real_routes(client):
+    with (
+        patch('planner.api.views.resolve_place', side_effect=[
+            ({'name': 'Dallas, TX', 'lat': 32.7767, 'lon': -96.7970}, []),
+            ({'name': 'Houston, TX', 'lat': 29.7604, 'lon': -95.3698}, []),
+        ]),
+        patch('planner.api.views.get_routes', return_value=(_fake_routes(), [])),
+    ):
+        response = client.post('/api/v1/plan/', VALID_PAYLOAD, format='json')
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body['routes']) == 2
+    assert body['routes'][0]['geometry'][0] == [32.7767, -96.7970]
+    assert body['routes'][0]['risk_miles'] is None  # Phase 5, not faked
+    assert body['recommended_route_id'] is None
+    assert body['data_sources']['routing'] == 'osrm'
+    assert any('Phases 4-6' in w for w in body['warnings'])
+
+
+def test_plan_accepts_coordinate_objects(client):
+    payload = dict(VALID_PAYLOAD)
+    payload['origin'] = {'lat': 32.7767, 'lon': -96.7970}
+    payload['destination'] = {'lat': 29.7604, 'lon': -95.3698}
+    with patch('planner.api.views.get_routes', return_value=(_fake_routes(), [])):
+        response = client.post('/api/v1/plan/', payload, format='json')
+    assert response.status_code == 200
+
+
+# --- 024 validation ---
+
+@pytest.mark.parametrize(
+    'patch_payload,field',
+    [
+        ({'load_lb': -5}, 'load_lb'),
+        ({'load_lb': 'heavy'}, 'load_lb'),
+        ({'departure_at': 'not-a-date'}, 'departure_at'),
+        ({'sampling_interval_miles': 30}, 'sampling_interval_miles'),
+        ({'origin': {'lat': 999, 'lon': 0}}, 'origin'),
+        ({'destination': ''}, 'destination'),
+    ],
+)
+def test_plan_validation(client, patch_payload, field):
+    payload = dict(VALID_PAYLOAD)
+    payload.update(patch_payload)
+    response = client.post('/api/v1/plan/', payload, format='json')
+    assert response.status_code == 400
+    assert field in response.json()['error']['fields']
+
+
+def test_plan_no_route_returns_404(client):
+    with (
+        patch('planner.api.views.resolve_place', side_effect=[
+            ({'name': 'A', 'lat': 0.0, 'lon': 0.0}, []),
+            ({'name': 'B', 'lat': 1.0, 'lon': 1.0}, []),
+        ]),
+        patch('planner.api.views.get_routes', side_effect=providers.NoRouteError()),
+    ):
+        response = client.post('/api/v1/plan/', VALID_PAYLOAD, format='json')
+    assert response.status_code == 404
+    assert response.json()['error']['code'] == 'no_route_found'

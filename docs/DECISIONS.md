@@ -48,14 +48,34 @@ Each decision: problem, options, chosen approach, reason.
   Always read `hourly_units` from the response before converting.
 - Reason: assessment thresholds are imperial.
 
-## D7. Routing provider
-- Options considered: OpenRouteService (free key, alternatives support),
-  TomTom (truck routing, needs key/account), OSRM public demo (no
-  alternatives guarantee).
-- Decision: evaluate OpenRouteService first (already in the 4-day plan,
-  free tier, supports alternative routes); keep provider behind an
-  internal normalized model so it can be swapped. Final choice recorded
-  after a real authenticated test (task 021/022) — blocked on user's key.
+## D7. Routing provider (evaluated in Phase 3, task 021)
+- Options compared:
+  - **OpenRouteService**: free tier with API key (signup required),
+    `driving-hgv` truck profile, `alternative_routes` with target_count.
+    Best fit, but needs the user's own key (task 022, pending user).
+  - **TomTom**: real truck routing (`travelMode=truck`, alternatives),
+    but needs a key/account and has no usable free path without signup;
+    not implemented.
+  - **OSRM public demo**: no key, `alternatives` parameter, but car
+    profile only (truck height/weight restrictions NOT enforced),
+    fair-use demo server, alternatives are best-effort (live test
+    2026-12-05: Dallas→Houston returned 1 route, LA→SF returned 2).
+- Decision: provider abstraction (`planner/routing/providers.py`) with
+  OSRM demo as the no-key working default so the app runs end-to-end
+  today, and OpenRouteService as primary when `ROUTING_API_KEY` is set
+  in `.env` (ORS failures fall back to OSRM with a disclosed warning).
+  All provider output is normalized into the internal `Route` model
+  (task 027), so swapping providers does not touch risk logic.
+- Load weight note: the assessment's load weight is cargo weight, not
+  vehicle gross weight; it is used only by the risk rules (D2), never
+  sent to the routing provider as a vehicle weight.
+- Cumulative distance (task 029): haversine along the returned
+  polyline; may differ slightly from the provider's road-network
+  total, which remains the authoritative `distance_miles`.
+- Timing (task 030): neither OSRM demo nor ORS returns per-geometry-
+  point travel times in the responses we consume, so per-point ETAs
+  are estimated proportionally to cumulative distance and flagged
+  `timing_is_estimate: true` in API responses.
 
 ## D8. Weather provider
 - Decision: Open-Meteo (free, no key, hourly forecasts, multi-location).

@@ -30,10 +30,23 @@ Live tracker: Muse space "متابعة مشروع Spotter" (100 tasks, 001–100
 - 019 CI & quality — Completed locally (ruff + pytest backend, oxlint + tsc frontend, .github/workflows/ci.yml created; 3 backend tests pass). Note: pushing ci.yml is pending a GitHub token with `workflow` scope (`gh auth refresh -s workflow`)
 - 020 Initial connection — Completed (frontend fetches /api/v1/health/ via VITE_API_BASE_URL, shows status; CORS verified)
 
-## Phases 3–10
-Steps 021–100 tracked live in the Muse space; this file is updated at
+## Phase 3 — Routing engine & geocoding (2h budget)
+- 021 Provider evaluation — Completed (OSRM demo default + ORS primary-when-key; TomTom evaluated, not implemented; docs/DECISIONS.md D7)
+- 022 API key — Pending USER ACTION: free OpenRouteService signup, put key in `.env` as `ROUTING_API_KEY` (never in chat/git). App works without it via OSRM fallback. See README "Optional: enable OpenRouteService"
+- 023 Geocoding — Completed (Nominatim service + GET /api/v1/geocode/ candidates; mocked tests + live check)
+- 024 Input validation — Completed (places as string or {lat,lon} in range, load > 0, ISO departure, interval in {10,25,50}; per-field 400s; tests)
+- 025 Three real routes — Completed (OSRM alternatives=2 / ORS target_count=3 wired into POST /api/v1/plan/; live: Dallas→Houston 1 route, LA→SF 2 routes — OSRM alternatives are best-effort, shortfall warned)
+- 026 Missing alternatives — Completed (signature dedupe, actual count + warning, never fabricated; fixture tests)
+- 027 Normalized route model — Completed (`planner/routing/models.py` Route; OSRM + ORS parsers tested with fixtures)
+- 028 Geometry handling — Completed (GeoJSON [lon,lat] → (lat,lon), consecutive duplicates dropped; tests)
+- 029 Cumulative distance — Completed (haversine, monotonic 0→total; provider total stays authoritative; tests)
+- 030 Timing along route — Completed (proportional-to-distance ETA estimate, flagged `timing_is_estimate`; provider times used when present; tests)
+
+## Phases 4–10
+Steps 031–100 tracked live in the Muse space; this file is updated at
 each phase boundary with actual time spent.
 
 ## Time log
 - 2026-12-05: Phase 1 docs & environment check (session 1)
 - 2026-12-05: Phase 2 backend/frontend foundation (session 2)
+- 2026-12-05: Phase 3 routing engine & geocoding (session 3)

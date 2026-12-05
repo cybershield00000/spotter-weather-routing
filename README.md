@@ -72,8 +72,22 @@ cd frontend && npm run lint && npm run build
 
 ## APIs used
 
-- Routing/geocoding: TBD after provider test (task 021/022)
-- Weather: Open-Meteo (free, no key)
+- Routing: OSRM public demo by default (no key; car profile only —
+  truck restrictions not enforced, alternatives best-effort).
+  OpenRouteService `driving-hgv` becomes primary when `ROUTING_API_KEY`
+  is set (see below). Decision and limitations: `docs/DECISIONS.md` D7.
+- Geocoding: Nominatim / OpenStreetMap (free, no key)
+- Weather: Open-Meteo (free, no key) — Phase 4
+
+### Optional: enable OpenRouteService (task 022 — owner action)
+
+1. Sign up free at https://openrouteservice.org/ (no payment needed).
+2. Create an API key in the ORS dashboard.
+3. Put it in the project `.env` file as `ROUTING_API_KEY=<your key>`.
+   Never paste the key in chat, commits, or screenshots; `.env` is
+   gitignored.
+4. Restart the backend. Responses will then show
+   `"provider": "openrouteservice"` and truck-profile routes.
 
 ## Docs
 

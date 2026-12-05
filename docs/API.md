@@ -14,6 +14,17 @@ Response `200`:
 {"status": "ok"}
 ```
 
+## GET /api/v1/geocode/?q=Dallas
+
+Candidate places for a text query (Nominatim/OpenStreetMap), so the
+user can pick the right city when names collide.
+
+Response `200`:
+
+```json
+{"query": "Dallas", "candidates": [{"name": "Dallas, Dallas County, Texas, United States", "city": "Dallas", "state": "Texas", "country": "United States", "lat": 32.7762719, "lon": -96.7968559}]}
+```
+
 ## POST /api/v1/plan/
 
 Plan a trip: generate 3 routes, sample weather at checkpoints, score
@@ -23,8 +34,8 @@ risk, and recommend the safest route.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `origin` | string | yes | Place name/address, geocoded by backend |
-| `destination` | string | yes | Place name/address |
+| `origin` | string or `{lat, lon}` | yes | Place name (geocoded by backend) or explicit coordinates |
+| `destination` | string or `{lat, lon}` | yes | Place name or explicit coordinates |
 | `departure_at` | string (ISO 8601) | yes | Departure date/time |
 | `load_lb` | number | yes | Load weight in pounds, > 0 |
 | `sampling_interval_miles` | number | no (default 25) | One of 10, 25, 50 |
@@ -80,9 +91,14 @@ Risk levels: `low`, `moderate`, `high`, `severe`, `no_travel`, `unknown`.
 | Status | Code | When |
 |---|---|---|
 | 400 | `validation_error` | Missing/invalid fields (per-field messages) |
-| 404 | `no_route_found` | Provider returned no route (Phase 3+) |
-| 502 | `provider_error` | Routing/weather provider failure (Phase 3+) |
-| 501 | `not_implemented` | **Current Phase 2 stub**: input is valid but planning is not built yet |
+| 404 | `no_route_found` / `place_not_found` | Provider returned no route, or a place name matched nothing |
+| 502 | `provider_error` / `rate_limited` / `auth_failed` | Routing/geocoding provider failure |
 
-The Phase 2 stub validates the request shape and returns `501` for
-valid input. It never returns fabricated route data.
+Phase 3 status: `POST /api/v1/plan/` geocodes, fetches real routes
+(OSRM demo by default; OpenRouteService `driving-hgv` when
+`ROUTING_API_KEY` is set), dedupes near-identical routes, and returns
+the actual route count with a warning when fewer than 3 distinct
+routes exist. Routes are never fabricated. Weather checkpoints, risk
+fields, and the recommendation are Phases 4–6 and are returned as
+null/empty with an explicit warning until then. Per-point ETAs are
+estimated proportionally to distance (`timing_is_estimate: true`).

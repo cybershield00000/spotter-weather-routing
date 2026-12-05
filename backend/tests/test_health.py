@@ -21,14 +21,38 @@ def test_plan_rejects_invalid_payload(client):
     assert 'load_lb' in fields
 
 
-def test_plan_valid_payload_returns_not_implemented(client):
+def test_plan_valid_payload_no_longer_returns_501(client):
+    # Phase 3: plan is implemented; full behavior is covered in
+    # test_routing.py with mocked providers. Here we only assert the
+    # old Phase 2 stub response is gone (live providers may 502 in CI
+    # sandboxes without network, which is still not a 501).
     payload = {
-        'origin': 'Dallas, TX',
-        'destination': 'Denver, CO',
+        'origin': {'lat': 32.7767, 'lon': -96.7970},
+        'destination': {'lat': 29.7604, 'lon': -95.3698},
         'departure_at': '2026-12-06T08:00:00Z',
         'load_lb': 20000,
         'sampling_interval_miles': 25,
     }
-    response = client.post('/api/v1/plan/', payload, format='json')
-    assert response.status_code == 501
-    assert response.json()['error']['code'] == 'not_implemented'
+    from unittest.mock import patch
+
+    from planner.routing.providers import OSRMProvider
+
+    routes = OSRMProvider.parse_response(
+        {
+            'code': 'Ok',
+            'routes': [
+                {
+                    'distance': 362000.0,
+                    'duration': 12600.0,
+                    'geometry': {
+                        'type': 'LineString',
+                        'coordinates': [[-96.7970, 32.7767], [-95.3698, 29.7604]],
+                    },
+                }
+            ],
+        }
+    )
+    with patch('planner.api.views.get_routes', return_value=(routes, [])):
+        response = client.post('/api/v1/plan/', payload, format='json')
+    assert response.status_code == 200
+    assert len(response.json()['routes']) == 1
