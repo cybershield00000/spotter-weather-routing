@@ -10,13 +10,18 @@ interface PlaceInputProps {
   error?: string
 }
 
-const DEBOUNCE_MS = 300
-
 /**
- * Origin/destination input with geocode autocomplete (task 064):
- * debounced queries to GET /api/v1/geocode/, previous request aborted,
- * candidates show city/state/country for disambiguation. Free text is
- * still accepted (the backend geocodes place names).
+ * Origin/destination input with EXPLICIT place search (F07).
+ *
+ * Nominatim's public usage policy prohibits autocomplete against
+ * the public endpoint, so typing never sends a request: a search
+ * runs only when the user presses Enter or the Search button.
+ * Results support keyboard navigation (ArrowUp/ArrowDown to
+ * highlight, Enter to select, Escape to close) and remain
+ * tabbable buttons. Stale responses are ignored (request-id
+ * check) and a late result never reopens the list after the field
+ * loses focus. Free text is still accepted (the backend geocodes
+ * place names on submit).
  */
 export default function PlaceInput({
   label,
@@ -28,90 +33,157 @@ export default function PlaceInput({
   const [candidates, setCandidates] = useState<GeocodeCandidate[]>([])
   const [open, setOpen] = useState(false)
   const [searching, setSearching] = useState(false)
+  const [searched, setSearched] = useState(false)
+  const [highlighted, setHighlighted] = useState(-1)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
-  const timerRef = useRef<number | null>(null)
+  const requestIdRef = useRef(0)
+  const focusedRef = useRef(false)
   const inputId = useId()
   const listId = useId()
   const errorId = useId()
+  const hintId = useId()
 
   useEffect(() => {
     return () => {
       abortRef.current?.abort()
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+      requestIdRef.current += 1
     }
   }, [])
 
   function handleTextChange(text: string) {
+    // F07: typing only updates the text — no upstream request, no
+    // debounce timer. Any previous results are stale for the new
+    // text, so they are cleared and any in-flight search aborted.
     onChange(text, text)
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
     abortRef.current?.abort()
-    if (text.trim().length < 2) {
-      setCandidates([])
-      setOpen(false)
-      return
-    }
-    timerRef.current = window.setTimeout(() => {
-      const controller = new AbortController()
-      abortRef.current = controller
-      setSearching(true)
-      fetchGeocode(text.trim(), controller.signal)
-        .then((result) => {
-          setCandidates(result.candidates)
-          setOpen(result.candidates.length > 0)
-        })
-        .catch((err: unknown) => {
-          if (err instanceof DOMException && err.name === 'AbortError') return
-          setCandidates([])
-          setOpen(false)
-        })
-        .finally(() => setSearching(false))
-    }, DEBOUNCE_MS)
+    requestIdRef.current += 1
+    setSearching(false)
+    setCandidates([])
+    setOpen(false)
+    setSearched(false)
+    setHighlighted(-1)
+  }
+
+  function runSearch() {
+    const query = value.trim()
+    if (query.length < 2 || searching) return
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    const requestId = requestIdRef.current + 1
+    requestIdRef.current = requestId
+    setSearching(true)
+    fetchGeocode(query, controller.signal)
+      .then((result) => {
+        if (requestId !== requestIdRef.current) return // superseded
+        setCandidates(result.candidates)
+        setSearched(true)
+        setHighlighted(result.candidates.length > 0 ? 0 : -1)
+        // Never reopen after the user has left the field.
+        if (focusedRef.current) setOpen(result.candidates.length > 0)
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        if (requestId !== requestIdRef.current) return
+        setCandidates([])
+        setOpen(false)
+        setSearched(true)
+      })
+      .finally(() => {
+        if (requestId === requestIdRef.current) setSearching(false)
+      })
   }
 
   function handleSelect(candidate: GeocodeCandidate) {
     onChange(candidate.name, { lat: candidate.lat, lon: candidate.lon })
     setCandidates([])
     setOpen(false)
+    setHighlighted(-1)
+  }
+
+  function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'ArrowDown' && open && candidates.length > 0) {
+      event.preventDefault()
+      setHighlighted((current) => Math.min(current + 1, candidates.length - 1))
+    } else if (event.key === 'ArrowUp' && open && candidates.length > 0) {
+      event.preventDefault()
+      setHighlighted((current) => Math.max(current - 1, 0))
+    } else if (event.key === 'Enter') {
+      // Enter searches (or selects the highlighted result); it must
+      // not submit the trip form from inside this field.
+      event.preventDefault()
+      if (open && highlighted >= 0 && candidates[highlighted]) {
+        handleSelect(candidates[highlighted])
+      } else {
+        runSearch()
+      }
+    } else if (event.key === 'Escape') {
+      setOpen(false)
+    }
   }
 
   return (
     <div
       className="field place-field"
       ref={containerRef}
+      onFocus={() => {
+        focusedRef.current = true
+      }}
       onBlur={(e) => {
         // Keep the list open while focus stays inside (keyboard users
         // tabbing from the input to a candidate button).
         if (!containerRef.current?.contains(e.relatedTarget as Node)) {
+          focusedRef.current = false
           setOpen(false)
         }
       }}
     >
       <label htmlFor={inputId}>{label}</label>
-      <input
-        id={inputId}
-        type="text"
-        value={value}
-        placeholder={placeholder}
-        autoComplete="off"
-        role="combobox"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
-        onChange={(e) => handleTextChange(e.target.value)}
-        onFocus={() => candidates.length > 0 && setOpen(true)}
-      />
-      {searching && <span className="field-hint">Searching places…</span>}
+      <div className="place-input-row">
+        <input
+          id={inputId}
+          type="text"
+          value={value}
+          placeholder={placeholder}
+          autoComplete="off"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : hintId}
+          onChange={(e) => handleTextChange(e.target.value)}
+          onKeyDown={handleKeyDown}
+          onFocus={() => candidates.length > 0 && setOpen(true)}
+        />
+        <button
+          type="button"
+          className="place-search-button"
+          onClick={runSearch}
+          disabled={searching || value.trim().length < 2}
+        >
+          {searching ? 'Searching…' : 'Search'}
+        </button>
+      </div>
+      <span className="field-hint" id={hintId}>
+        Type a place, then press Enter or Search to look it up.
+      </span>
+      {searched && !searching && candidates.length === 0 && (
+        <span className="field-hint" role="status">
+          No places found for that search.
+        </span>
+      )}
       {open && candidates.length > 0 && (
         <ul className="place-options" id={listId} role="listbox">
-          {candidates.map((c) => (
+          {candidates.map((c, index) => (
             <li key={`${c.lat},${c.lon},${c.name}`}>
               <button
                 type="button"
                 role="option"
-                aria-selected="false"
+                aria-selected={index === highlighted}
+                className={index === highlighted ? 'highlighted' : undefined}
                 onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setHighlighted(index)}
                 onClick={() => handleSelect(c)}
               >
                 <span className="place-name">{c.name}</span>

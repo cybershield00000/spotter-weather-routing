@@ -34,7 +34,7 @@ def client():
     return APIClient()
 
 
-def _no_weather(routes_checkpoints, departure_at, display_tz, client=None):
+def _no_weather(routes_checkpoints, departure_at, display_tz, client=None, deadline=None):
     total = sum(len(cps) for _r, cps in routes_checkpoints)
     return [], departure_at.isoformat(), {'known': 0, 'total': total, 'ratio': 0.0}, []
 

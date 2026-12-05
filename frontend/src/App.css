@@ -229,9 +229,38 @@
   cursor: wait;
 }
 
-/* ---------- Place autocomplete ---------- */
+/* ---------- Place search (explicit, F07) ---------- */
 .place-field {
   position: relative;
+}
+
+.place-input-row {
+  display: flex;
+  gap: 8px;
+}
+
+.place-input-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.place-search-button {
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.place-search-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.place-options button.highlighted {
+  background: var(--primary-soft);
 }
 
 .place-options {

@@ -10,8 +10,12 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
+from planner.http_utils import Deadline
 from planner.routing.geocoding import GeocodingError, geocode
 from planner.services.planning import PlanError, plan_trip
+
+# F08: the standalone geocode endpoint gets its own bounded budget.
+GEOCODE_BUDGET_SECONDS = 20.0
 
 
 @api_view(['GET'])
@@ -45,10 +49,13 @@ def geocode_view(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
     try:
-        candidates = geocode(query)
+        candidates = geocode(query, deadline=Deadline(GEOCODE_BUDGET_SECONDS))
     except GeocodingError as exc:
+        error = {'code': exc.code, 'message': str(exc)}
+        if exc.retry_after_seconds is not None:
+            error['retry_after_seconds'] = exc.retry_after_seconds
         return Response(
-            {'error': {'code': exc.code, 'message': str(exc)}},
+            {'error': error},
             status=status.HTTP_502_BAD_GATEWAY,
         )
     return Response({'query': query, 'candidates': candidates})

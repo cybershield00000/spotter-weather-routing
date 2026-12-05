@@ -19,6 +19,7 @@ import math
 import os
 import uuid
 
+from planner.http_utils import Deadline
 from planner.risk.engine import evaluate_checkpoint
 from planner.risk.recommendation import recommend, summarize_route
 from planner.routing.geocoding import GeocodingError, resolve_place
@@ -41,22 +42,35 @@ MAX_PLACE_NAME_LENGTH = 200
 # still covers a 5,000-mile route; exceeding it is an explicit error,
 # never a silent reduction of the checkpoint count.
 MAX_CHECKPOINTS_PER_ROUTE = int(os.environ.get('MAX_CHECKPOINTS_PER_ROUTE', '500'))
+# F08: overall monotonic budget for one plan request, safely under
+# the 60 s Vercel function cap (vercel.json maxDuration). The last
+# RESERVE seconds are kept for serialization / error responses.
+PLAN_BUDGET_SECONDS = float(os.environ.get('PLAN_DEADLINE_SECONDS', '50'))
+PLAN_RESERVE_SECONDS = float(os.environ.get('PLAN_DEADLINE_RESERVE_SECONDS', '2'))
 
 
 class PlanError(Exception):
-    """Structured planning failure (task 058): code + message + status."""
+    """Structured planning failure (task 058): code + message + status.
 
-    def __init__(self, code, message, http_status=502, fields=None):
+    ``retry_after_seconds`` (F08) is included when a provider's
+    Retry-After exceeded the request budget, so clients know when a
+    retry is worthwhile instead of retrying early.
+    """
+
+    def __init__(self, code, message, http_status=502, fields=None, retry_after_seconds=None):
         super().__init__(message)
         self.code = code
         self.http_status = http_status
         self.fields = fields
+        self.retry_after_seconds = retry_after_seconds
 
     def to_dict(self):
         error = {'code': self.code, 'message': str(self)}
         if self.fields:
             error['fields'] = self.fields
             error.pop('message')
+        if self.retry_after_seconds is not None:
+            error['retry_after_seconds'] = self.retry_after_seconds
         return {'error': error}
 
 
@@ -166,13 +180,22 @@ def plan_trip(data):
     interval = data.get('sampling_interval_miles', 25)
     load_lb = data['load_lb']
 
+    # F08: one monotonic deadline for the whole request, propagated
+    # through geocoding, routing/fallback and weather.
+    deadline = Deadline(PLAN_BUDGET_SECONDS, reserve_seconds=PLAN_RESERVE_SECONDS)
+
     # Geocode
     try:
-        origin, origin_warnings = resolve_place(data['origin'], 'origin')
-        destination, dest_warnings = resolve_place(data['destination'], 'destination')
+        origin, origin_warnings = resolve_place(data['origin'], 'origin', deadline=deadline)
+        destination, dest_warnings = resolve_place(
+            data['destination'], 'destination', deadline=deadline
+        )
     except GeocodingError as exc:
         http_status = 404 if exc.code == 'place_not_found' else 502
-        raise PlanError(exc.code, str(exc), http_status=http_status) from exc
+        raise PlanError(
+            exc.code, str(exc), http_status=http_status,
+            retry_after_seconds=exc.retry_after_seconds,
+        ) from exc
 
     # Routes
     try:
@@ -180,11 +203,15 @@ def plan_trip(data):
             (origin['lat'], origin['lon']),
             (destination['lat'], destination['lon']),
             max_routes=3,
+            deadline=deadline,
         )
     except NoRouteError as exc:
         raise PlanError(exc.code, str(exc), http_status=404) from exc
     except ProviderError as exc:
-        raise PlanError(exc.code, str(exc), http_status=502) from exc
+        raise PlanError(
+            exc.code, str(exc), http_status=502,
+            retry_after_seconds=exc.retry_after_seconds,
+        ) from exc
 
     # Sample + ETAs (checkpoint cap enforced loudly, task 059)
     routes_checkpoints = []
@@ -211,7 +238,7 @@ def plan_trip(data):
 
     # Weather (ETA-matched; failures degrade to Unknown + warnings, D4)
     forecast_frames, forecast_reference_time, coverage, weather_warnings = (
-        attach_weather(routes_checkpoints, departure_at, display_tz)
+        attach_weather(routes_checkpoints, departure_at, display_tz, deadline=deadline)
     )
     forecast_frames = _enrich_frames_with_risk(forecast_frames, load_lb)
 

@@ -12,13 +12,21 @@ the frontend heatmap can move through time without new API calls.
 The recommendation (Phase 6) always uses ETA-matched weather, never
 slider-hour weather.
 
-Failure policy: any provider failure leaves every checkpoint Unknown
-with a warning. Weather is never fabricated and never defaulted to 0.
+Failure policy (F10): successful weather batches are kept; only
+locations in failed batches become Unknown, with an accurate
+warning. A total provider failure leaves every checkpoint Unknown.
+Weather is never fabricated and never defaulted to 0.
 """
 
 from datetime import timedelta
 
-from planner.weather.open_meteo import WeatherError, default_client, series_for, weather_at
+from planner.weather.open_meteo import (
+    OpenMeteoClient,
+    WeatherError,
+    default_client,
+    series_for,
+    weather_at,
+)
 from planner.weather.times import format_in_timezone
 
 FORECAST_HOURS = 48  # slider covers 0..48 inclusive -> 49 frames
@@ -28,7 +36,7 @@ def _floor_hour(moment):
     return moment.replace(minute=0, second=0, microsecond=0)
 
 
-def attach_weather(routes_checkpoints, departure_at, display_tz, client=None):
+def attach_weather(routes_checkpoints, departure_at, display_tz, client=None, deadline=None):
     """Attach weather to checkpoints and build forecast frames.
 
     ``routes_checkpoints`` is a list of (route, [Checkpoint]) pairs;
@@ -60,14 +68,37 @@ def attach_weather(routes_checkpoints, departure_at, display_tz, client=None):
     range_end += timedelta(hours=1)
 
     locations = [(cp.lat, cp.lon) for cp in all_checkpoints]
+    batch_failures = []
     try:
-        series_by_key = client.fetch(locations, range_start, range_end)
+        if isinstance(client, OpenMeteoClient):
+            # F10: keep successful batches; record per-batch failures.
+            series_by_key, batch_failures = client.fetch_detailed(
+                locations, range_start, range_end, deadline=deadline
+            )
+        else:
+            series_by_key = client.fetch(locations, range_start, range_end)
     except WeatherError as exc:
         warnings.append(
             f'Weather forecast unavailable ({exc}); all checkpoints are Unknown. '
             'No weather was fabricated.'
         )
         series_by_key = {}
+    if batch_failures:
+        failed_locations = sum(len(f['locations']) for f in batch_failures)
+        unique_locations = len({(round(lat, 4), round(lon, 4)) for lat, lon in locations})
+        first_error = batch_failures[0]['message']
+        if series_by_key:
+            warnings.append(
+                f'Weather provider failed for {failed_locations} of '
+                f'{unique_locations} locations ({first_error}); only those '
+                'checkpoints are Unknown. Successful forecasts were kept; '
+                'no weather was fabricated.'
+            )
+        else:
+            warnings.append(
+                f'Weather forecast unavailable ({first_error}); all '
+                'checkpoints are Unknown. No weather was fabricated.'
+            )
 
     known = 0
     for cp in all_checkpoints:

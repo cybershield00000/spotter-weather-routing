@@ -43,7 +43,7 @@ from datetime import UTC, datetime, timedelta
 
 import requests
 
-from planner.http_utils import request_with_retries
+from planner.http_utils import DeadlineExceededError, request_with_retries
 
 OPEN_METEO_URL = os.environ.get(
     'OPEN_METEO_URL', 'https://api.open-meteo.com/v1/forecast'
@@ -70,9 +70,10 @@ _CM_PER_INCH = 2.54
 class WeatherError(Exception):
     """Weather provider failure (network, rate limit, bad response)."""
 
-    def __init__(self, message, code='weather_error'):
+    def __init__(self, message, code='weather_error', retry_after_seconds=None):
         super().__init__(message)
         self.code = code
+        self.retry_after_seconds = retry_after_seconds
 
 
 @dataclass
@@ -255,13 +256,34 @@ class OpenMeteoClient:
     def clear_cache(self):
         self._cache.clear()
 
-    def fetch(self, locations, start, end):
+    def fetch(self, locations, start, end, deadline=None):
         """Hourly series per unique location covering [start, end] (UTC).
 
         ``locations`` is an iterable of (lat, lon). Returns a dict
         keyed by rounded (lat, lon). Locations the provider does not
         answer for are simply absent (callers treat them as Unknown).
-        Raises WeatherError on provider failure.
+        Raises WeatherError when every batch fails; partial success
+        is returned normally (see ``fetch_detailed``, F10).
+        """
+        results, failures = self.fetch_detailed(locations, start, end, deadline=deadline)
+        if failures and not results:
+            first = failures[0]
+            raise WeatherError(
+                first['message'], code=first['code'],
+                retry_after_seconds=first.get('retry_after_seconds'),
+            )
+        return results
+
+    def fetch_detailed(self, locations, start, end, deadline=None):
+        """Like ``fetch`` but returns ``(results, failures)`` (F10).
+
+        A failed batch no longer discards earlier successful
+        batches: successes are returned, and each failure records
+        the affected location keys plus the provider error so the
+        caller can mark only those locations Unknown and warn
+        accurately. Batches are bounded by ``deadline`` (F08); once
+        it is exhausted remaining batches are recorded as failures
+        without further upstream calls.
         """
         start_date = start.date().isoformat()
         end_date = end.date().isoformat()
@@ -277,9 +299,31 @@ class OpenMeteoClient:
                 results[key] = cached[1]
             else:
                 missing.append((key, coords))
+        failures = []
         for offset in range(0, len(missing), MAX_LOCATIONS_PER_REQUEST):
             chunk = missing[offset:offset + MAX_LOCATIONS_PER_REQUEST]
-            payloads = self._request([coords for _, coords in chunk], start_date, end_date)
+            chunk_keys = [key for key, _coords in chunk]
+            if deadline is not None and deadline.usable() <= 0:
+                failures.append({
+                    'locations': chunk_keys,
+                    'code': 'provider_timeout',
+                    'message': 'Weather request skipped: time budget exhausted.',
+                    'retry_after_seconds': None,
+                })
+                continue
+            try:
+                payloads = self._request(
+                    [coords for _, coords in chunk], start_date, end_date,
+                    deadline=deadline,
+                )
+            except WeatherError as exc:
+                failures.append({
+                    'locations': chunk_keys,
+                    'code': exc.code,
+                    'message': str(exc),
+                    'retry_after_seconds': exc.retry_after_seconds,
+                })
+                continue
             for (key, _coords), payload in zip(chunk, payloads, strict=False):
                 series = parse_hourly(payload)
                 self._cache[(key[0], key[1], start_date, end_date)] = (
@@ -287,10 +331,10 @@ class OpenMeteoClient:
                     series,
                 )
                 results[key] = series
-        return results
+        return results, failures
 
     @staticmethod
-    def _request(coords_list, start_date, end_date):
+    def _request(coords_list, start_date, end_date, deadline=None):
         params = {
             'latitude': ','.join(f'{lat:.4f}' for lat, _ in coords_list),
             'longitude': ','.join(f'{lon:.4f}' for _, lon in coords_list),
@@ -306,7 +350,13 @@ class OpenMeteoClient:
                 params=params,
                 headers={'User-Agent': USER_AGENT},
                 timeout=REQUEST_TIMEOUT,
+                deadline=deadline,
             )
+        except DeadlineExceededError as exc:
+            code = 'rate_limited' if exc.retry_after_seconds is not None else 'provider_timeout'
+            raise WeatherError(
+                str(exc), code=code, retry_after_seconds=exc.retry_after_seconds
+            ) from exc
         except requests.Timeout as exc:
             raise WeatherError(
                 'Weather provider timed out.', code='provider_timeout'
