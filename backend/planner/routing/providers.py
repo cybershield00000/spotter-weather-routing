@@ -17,7 +17,14 @@ import os
 import requests
 
 from planner.http_utils import request_with_retries
-from planner.routing.models import Route, dedupe_routes, geojson_to_latlon, meters_to_miles
+from planner.routing.models import (
+    METERS_PER_MILE,
+    Route,
+    dedupe_routes,
+    geojson_to_latlon,
+    haversine_miles,
+    meters_to_miles,
+)
 
 OSRM_BASE_URL = os.environ.get('OSRM_BASE_URL', 'https://router.project-osrm.org')
 ORS_BASE_URL = os.environ.get('ORS_BASE_URL', 'https://api.heigit.org/openrouteservice')
@@ -31,6 +38,12 @@ OSRM_LIMITATIONS = [
 ORS_LIMITATIONS = [
     'OpenRouteService driving-hgv profile; load weight is not the vehicle gross weight.',
 ]
+
+# ORS rejects `alternative_routes` with HTTP 400 (error 2004) when the
+# approximated route distance exceeds 100,000 m. Road distance is
+# longer than the straight line, so alternatives are only requested
+# when the straight-line estimate is safely under that cap (90 km).
+ORS_ALTERNATIVES_MAX_STRAIGHT_LINE_M = 90_000
 
 
 class ProviderError(Exception):
@@ -149,9 +162,21 @@ class OpenRouteServiceProvider:
         url = f'{ORS_BASE_URL}/v2/directions/driving-hgv/geojson'
         payload = {
             'coordinates': [[origin[1], origin[0]], [destination[1], destination[0]]],
-            'alternative_routes': {'target_count': max_routes, 'share_factor': 0.6},
             'units': 'm',
         }
+        # ORS only supports alternative routes under ~100 km of route
+        # distance (HTTP 400 / error 2004 beyond that); long trips get
+        # a single truck route and are supplemented by OSRM in
+        # get_routes() below.
+        straight_line_m = (
+            haversine_miles(origin[0], origin[1], destination[0], destination[1])
+            * METERS_PER_MILE
+        )
+        if max_routes > 1 and straight_line_m < ORS_ALTERNATIVES_MAX_STRAIGHT_LINE_M:
+            payload['alternative_routes'] = {
+                'target_count': max_routes,
+                'share_factor': 0.6,
+            }
         data = _post_json(
             url,
             payload,
@@ -188,20 +213,35 @@ class OpenRouteServiceProvider:
 def get_routes(origin, destination, max_routes=3):
     """Return (routes, warnings) using ORS when a key is configured,
     otherwise OSRM. ORS failures fall back to OSRM with a warning so
-    the app keeps working; the fallback is always disclosed."""
+    the app keeps working; the fallback is always disclosed. When ORS
+    returns fewer routes than requested (its alternatives are limited
+    to routes under ~100 km), OSRM alternatives supplement the list,
+    ORS routes first, deduped by signature and capped at max_routes;
+    the mix is disclosed in a warning."""
     api_key = os.environ.get('ROUTING_API_KEY', '').strip()
     warnings = []
     if api_key:
         try:
-            return OpenRouteServiceProvider(api_key).get_routes(
+            routes = OpenRouteServiceProvider(api_key).get_routes(
                 origin, destination, max_routes
-            ), warnings
+            )
         except NoRouteError:
             raise
         except ProviderError as exc:
             warnings.append(
                 f'OpenRouteService failed ({exc}); fell back to OSRM demo (car profile).'
             )
+        else:
+            if len(routes) < max_routes:
+                routes = _supplement_with_osrm(
+                    routes, origin, destination, max_routes, warnings
+                )
+            if len(routes) < max_routes:
+                warnings.append(
+                    f'Routing provider returned {len(routes)} distinct route(s); '
+                    f'{max_routes} requested. No routes were fabricated.'
+                )
+            return routes, warnings
     routes = OSRMProvider().get_routes(origin, destination, max_routes)
     if len(routes) < max_routes:
         warnings.append(
@@ -209,3 +249,30 @@ def get_routes(origin, destination, max_routes=3):
             f'{max_routes} requested. No routes were fabricated.'
         )
     return routes, warnings
+
+
+def _supplement_with_osrm(routes, origin, destination, max_routes, warnings):
+    """Top up an ORS result with OSRM alternatives (best-effort).
+
+    ORS routes stay first; the merged list is deduped by the existing
+    route signature and capped at max_routes, with ids renumbered so
+    they stay unique across providers. OSRM failures keep the ORS
+    routes and are disclosed, never raised.
+    """
+    try:
+        extra = OSRMProvider().get_routes(origin, destination, max_routes)
+    except ProviderError as exc:
+        warnings.append(
+            f'Could not fetch additional OSRM options ({exc}); '
+            'showing OpenRouteService routes only.'
+        )
+        return routes
+    merged = dedupe_routes(list(routes) + list(extra))[:max_routes]
+    if len(merged) > len(routes):
+        warnings.append(
+            'OpenRouteService alternatives are limited to routes under '
+            '100 km; additional options from OSRM demo (car profile).'
+        )
+    for index, route in enumerate(merged):
+        route.id = f'route-{index + 1}'
+    return merged

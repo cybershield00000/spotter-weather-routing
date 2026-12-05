@@ -186,6 +186,79 @@ def test_get_routes_ors_when_key_set(monkeypatch):
     assert routes[0].provider == 'openrouteservice'
 
 
+# --- ORS alternative_routes 100 km cap (error 2004) ---
+
+def test_ors_payload_omits_alternatives_for_long_route():
+    # Dallas -> Houston is ~360 km straight-line: ORS would reject
+    # alternative_routes with HTTP 400, so it must be omitted.
+    with patch(
+        'planner.routing.providers._post_json', return_value=ORS_RESPONSE
+    ) as mock_post:
+        providers.OpenRouteServiceProvider('test-key-not-real').get_routes(
+            (32.7767, -96.7970), (29.7604, -95.3698)
+        )
+    payload = mock_post.call_args.args[1]
+    assert 'alternative_routes' not in payload
+
+
+def test_ors_payload_keeps_alternatives_for_short_route():
+    # ~15 km hop: safely under the 100 km ORS alternatives cap.
+    with patch(
+        'planner.routing.providers._post_json', return_value=ORS_RESPONSE
+    ) as mock_post:
+        providers.OpenRouteServiceProvider('test-key-not-real').get_routes(
+            (32.7767, -96.7970), (32.9, -96.7)
+        )
+    payload = mock_post.call_args.args[1]
+    assert payload['alternative_routes'] == {'target_count': 3, 'share_factor': 0.6}
+
+
+def test_get_routes_supplements_ors_with_osrm(monkeypatch):
+    monkeypatch.setenv('ROUTING_API_KEY', 'test-key-not-real')
+    osrm_route_c = {
+        'distance': 390000.0,
+        'duration': 14000.0,
+        'geometry': {
+            'type': 'LineString',
+            'coordinates': [[-96.7970, 32.7767], [-95.5, 31.8], [-95.3698, 29.7604]],
+        },
+    }
+    # OSRM route A duplicates the ORS route (same signature) and must
+    # be deduped away; B and C supplement to the full 3 options.
+    osrm_routes = providers.OSRMProvider.parse_response(
+        {'code': 'Ok', 'routes': [OSRM_ROUTE_A, OSRM_ROUTE_B, osrm_route_c]}
+    )
+    with (
+        patch('planner.routing.providers._post_json', return_value=ORS_RESPONSE),
+        patch.object(
+            providers.OSRMProvider, 'get_routes', return_value=osrm_routes
+        ),
+    ):
+        routes, warnings = providers.get_routes((32.7767, -96.7970), (29.7604, -95.3698))
+    assert len(routes) == 3
+    assert routes[0].provider == 'openrouteservice'  # ORS routes first
+    assert [r.provider for r in routes[1:]] == ['osrm', 'osrm']
+    assert [r.id for r in routes] == ['route-1', 'route-2', 'route-3']
+    assert any('under 100 km' in w for w in warnings)
+
+
+def test_get_routes_supplement_failure_keeps_ors(monkeypatch):
+    monkeypatch.setenv('ROUTING_API_KEY', 'test-key-not-real')
+    with (
+        patch('planner.routing.providers._post_json', return_value=ORS_RESPONSE),
+        patch.object(
+            providers.OSRMProvider,
+            'get_routes',
+            side_effect=providers.ProviderError('down'),
+        ),
+    ):
+        routes, warnings = providers.get_routes((32.7767, -96.7970), (29.7604, -95.3698))
+    assert len(routes) == 1
+    assert routes[0].provider == 'openrouteservice'
+    assert any('OpenRouteService routes only' in w for w in warnings)
+    assert any('returned 1 distinct' in w for w in warnings)
+
+
 # --- 023 geocoding ---
 
 def test_geocode_candidates():

@@ -226,3 +226,21 @@ Each decision: problem, options, chosen approach, reason.
   Render Dashboard (Redirects/Rewrites) — noted in README.
 - Reason: assessment-grade hardening without changing any
   calculation behavior; local development stays zero-config.
+
+## D15. ORS alternative_routes 100 km cap + OSRM supplementation
+- Decision: OpenRouteService rejects `alternative_routes` with HTTP
+  400 (error 2004) when the approximated route distance exceeds
+  100,000 m, which broke every long truck trip (e.g. Dallas→Houston)
+  and silently fell back to OSRM. The ORS provider now estimates the
+  straight-line distance (haversine) and only requests alternatives
+  when it is under 90 km (road distance exceeds straight-line).
+- When ORS returns fewer routes than requested (single truck route on
+  long trips), `get_routes()` supplements with OSRM alternatives:
+  ORS routes first, merged and deduped by route signature, capped at
+  `max_routes`, ids renumbered, with a warning disclosing the mix
+  (ORS alternatives limited to <100 km; extras are OSRM car profile).
+  Supplementation is best-effort: OSRM failure keeps the ORS routes
+  with a disclosed warning. Short-route ORS behavior, the no-key OSRM
+  path, and the ORS-failure → OSRM fallback are unchanged.
+- Reason: the assessment needs up to 3 options for long trips; the
+  truck-profile route stays primary and nothing is fabricated.

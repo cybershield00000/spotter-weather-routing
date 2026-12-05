@@ -35,7 +35,7 @@ Live tracker: Muse space "متابعة مشروع Spotter" (100 tasks, 001–100
 - 022 API key — Pending USER ACTION: free OpenRouteService signup, put key in `.env` as `ROUTING_API_KEY` (never in chat/git). App works without it via OSRM fallback. See README "Optional: enable OpenRouteService"
 - 023 Geocoding — Completed (Nominatim service + GET /api/v1/geocode/ candidates; mocked tests + live check)
 - 024 Input validation — Completed (places as string or {lat,lon} in range, load > 0, ISO departure, interval in {10,25,50}; per-field 400s; tests)
-- 025 Three real routes — Completed (OSRM alternatives=2 / ORS target_count=3 wired into POST /api/v1/plan/; live: Dallas→Houston 1 route, LA→SF 2 routes — OSRM alternatives are best-effort, shortfall warned)
+- 025 Three real routes — Completed (OSRM alternatives=2 / ORS target_count=3 wired into POST /api/v1/plan/; live: Dallas→Houston 1 route, LA→SF 2 routes — OSRM alternatives are best-effort, shortfall warned; ORS alternatives only requested under ~90 km straight-line due to the 100 km ORS cap, long trips supplemented with OSRM options — docs/DECISIONS.md D15)
 - 026 Missing alternatives — Completed (signature dedupe, actual count + warning, never fabricated; fixture tests)
 - 027 Normalized route model — Completed (`planner/routing/models.py` Route; OSRM + ORS parsers tested with fixtures)
 - 028 Geometry handling — Completed (GeoJSON [lon,lat] → (lat,lon), consecutive duplicates dropped; tests)
