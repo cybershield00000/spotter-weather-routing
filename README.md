@@ -193,12 +193,17 @@ ineligible (D3/D4).
 
 ## Deployment (owner action)
 
-Two prepared paths; nothing is deployed until the owner applies one:
+Prepared paths; nothing is deployed until the owner applies one:
 
-- **Hugging Face Spaces (recommended — no credit card):** the repo
-  root `Dockerfile` runs frontend + backend in one container on
-  port 7860. Exact steps: `docs/HF_DEPLOY.md`. The YAML block at
-  the very top of this README is the Space metadata HF requires
+- **Vercel Hobby (recommended — free, no credit card):** one
+  deployment from this repo — React frontend as static output,
+  Django as a Python serverless function (`api/index.py`,
+  `vercel.json`), same origin. Exact steps:
+  `docs/VERCEL_DEPLOY.md`.
+- **Hugging Face Spaces (now requires paid PRO for Docker):** the
+  repo root `Dockerfile` runs frontend + backend in one container
+  on port 7860. Steps kept in `docs/HF_DEPLOY.md`. The YAML block
+  at the very top of this README is the Space metadata HF requires
   (it renders as a small table on GitHub — harmless).
 - **Render free tier (credit card required):** `render.yaml`
   declares both services. Note: as of 2026-12-05 Render requires a

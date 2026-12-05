@@ -111,8 +111,8 @@ Backend status after Phase 6: 150 pytest tests passing, ruff clean.
 - 084 Backend production — Completed (gunicorn start command in `render.yaml`, prod settings via env, health path `/api/v1/health/`; `manage.py check --deploy` under prod-like env: no issues; local gunicorn smoke test: health 200, HTTP→HTTPS 301)
 - 085 Frontend production — Completed (`VITE_API_BASE_URL` env-driven, prod build passes with prod-like URL embedded, bundle grep: 0 secret patterns, no client router so no SPA rewrites needed — documented in README/D14)
 - 086 Hosting choice — Completed (Render free tier verified 2026-12-05 against render.com/docs/free + static-sites: 15-min spin-down, ~1 min wake, 750 free hours, ephemeral FS, static CDN always-on; DECISIONS D13; no paid plan)
-- 087 Deploy backend — Pending USER ACTION (Render account created 2026-12-05 via GitHub, repo connected, but Render requires a credit card for identity verification — owner has none; alternative no-card path prepared: Hugging Face Spaces Docker, see `docs/HF_DEPLOY.md`)
-- 088 Deploy frontend — Pending USER ACTION (same: Render static site prepared; HF Spaces single-container path serves frontend + backend together, `docs/HF_DEPLOY.md`)
+- 087 Deploy backend — Pending USER ACTION (Render account created 2026-12-05 via GitHub, repo connected, but Render requires a credit card for identity verification — owner has none; HF Docker Spaces now require paid PRO; recommended no-card path: Vercel Hobby serverless, see `docs/VERCEL_DEPLOY.md`)
+- 088 Deploy frontend — Pending USER ACTION (same: Vercel single deployment serves frontend static + Django API same-origin, `docs/VERCEL_DEPLOY.md`; Render/HF paths kept as alternatives)
 - 089 Production-issue prep — Completed for prep only (CORS/HTTPS config, backend timeouts verified, frontend cold-start UX: health retries + "waking up" status, elapsed-time waiting message, 120 s client timeout; no keep-alive tricks; hosted-env testing awaits 087/088)
 - 090 Final link verification — Pending (cannot verify hosted links before deploy; checklist in README "Deployment" step 7)
 

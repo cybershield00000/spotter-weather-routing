@@ -130,12 +130,39 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
-}
+def _database_config():
+    """Env-configured database (Vercel/serverless support).
+
+    The core trip-planning flow is stateless JSON; the DB only backs
+    Django's contrib apps. Precedence:
+    1. DATABASE_URL — sqlite:///path or postgres://user:pass@host:port/name
+       (parsed manually; no extra dependency).
+    2. On Vercel (VERCEL env var set by the platform) — sqlite in /tmp,
+       the only writable path in a serverless function. Ephemeral per
+       instance, which is fine for this stateless API.
+    3. Local default — backend/db.sqlite3 (unchanged dev behavior).
+    """
+    url = os.environ.get('DATABASE_URL', '')
+    if url.startswith('sqlite:///'):
+        return {'ENGINE': 'django.db.backends.sqlite3', 'NAME': url[len('sqlite:///'):]}
+    if url.startswith(('postgres://', 'postgresql://')):
+        from urllib.parse import unquote, urlparse
+
+        parsed = urlparse(url)
+        return {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': parsed.path.lstrip('/'),
+            'USER': unquote(parsed.username or ''),
+            'PASSWORD': unquote(parsed.password or ''),
+            'HOST': parsed.hostname or '',
+            'PORT': str(parsed.port or 5432),
+        }
+    if os.environ.get('VERCEL'):
+        return {'ENGINE': 'django.db.backends.sqlite3', 'NAME': '/tmp/db.sqlite3'}
+    return {'ENGINE': 'django.db.backends.sqlite3', 'NAME': BASE_DIR / 'db.sqlite3'}
+
+
+DATABASES = {'default': _database_config()}
 
 
 # Password validation
