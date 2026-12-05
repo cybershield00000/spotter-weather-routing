@@ -15,7 +15,7 @@ Live tracker: Muse space "متابعة مشروع Spotter" (100 tasks, 001–100
 - 006 Decisions log — Completed (docs/DECISIONS.md)
 - 007 Time & phase management — Completed (this file)
 - 008 Environment check — Completed (Python 3.12.3, Node v24.22.1, npm 10.9.4, Git 2.43.0)
-- 009 Accounts & permissions check — Completed for GitHub (repo https://github.com/cybershield00000/spotter-weather-routing, private, owned by user; SSH key "Muse VM spotter" added; gh CLI authorized). Still pending: routing API key, hosting account
+- 009 Accounts & permissions check — Completed for GitHub (repo https://github.com/cybershield00000/spotter-weather-routing, private, owned by user; SSH key "Muse VM spotter" added; gh CLI authorized). Routing API key and hosting completed 2026-12-05 (tasks 022, 087/088)
 - 010 Definition of Done — Completed (README)
 
 ## Phase 2 — Engineering foundation (75 min budget)
@@ -27,12 +27,12 @@ Live tracker: Muse space "متابعة مشروع Spotter" (100 tasks, 001–100
 - 016 Data-flow design — Completed (docs/ARCHITECTURE.md)
 - 017 Env vars — Completed (.env.example, .gitignore covers .env/.venv/node_modules/dist; local .env created, gitignored)
 - 018 API contract — Completed (docs/API.md; stub POST /api/v1/plan/ validates input, returns 501, no fake data)
-- 019 CI & quality — Completed locally (ruff + pytest backend, oxlint + tsc frontend, .github/workflows/ci.yml created; 3 backend tests pass). Note: pushing ci.yml is pending a GitHub token with `workflow` scope (`gh auth refresh -s workflow`)
+- 019 CI & quality — Completed (ruff + pytest backend, oxlint + tsc frontend, .github/workflows/ci.yml pushed after `gh auth refresh -s workflow`; GitHub Actions runs green on main, verified 2026-12-05)
 - 020 Initial connection — Completed (frontend fetches /api/v1/health/ via VITE_API_BASE_URL, shows status; CORS verified)
 
 ## Phase 3 — Routing engine & geocoding (2h budget)
 - 021 Provider evaluation — Completed (OSRM demo default + ORS primary-when-key; TomTom evaluated, not implemented; docs/DECISIONS.md D7)
-- 022 API key — Pending USER ACTION: free OpenRouteService signup, put key in `.env` as `ROUTING_API_KEY` (never in chat/git). App works without it via OSRM fallback. See README "Optional: enable OpenRouteService"
+- 022 API key — Completed 2026-12-05 (HeiGIT account verified; free non-expiring key set by owner as Vercel Production env var `ROUTING_API_KEY`, never in chat/git; ORS base URL `https://api.heigit.org/openrouteservice`; live-verified Dallas→Houston with ORS truck route + OSRM supplementation, D15)
 - 023 Geocoding — Completed (Nominatim service + GET /api/v1/geocode/ candidates; mocked tests + live check)
 - 024 Input validation — Completed (places as string or {lat,lon} in range, load > 0, ISO departure, interval in {10,25,50}; per-field 400s; tests)
 - 025 Three real routes — Completed (OSRM alternatives=2 / ORS target_count=3 wired into POST /api/v1/plan/; live: Dallas→Houston 1 route, LA→SF 2 routes — OSRM alternatives are best-effort, shortfall warned; ORS alternatives only requested under ~90 km straight-line due to the 100 km ORS cap, long trips supplemented with OSRM options — docs/DECISIONS.md D15)
@@ -111,10 +111,10 @@ Backend status after Phase 6: 150 pytest tests passing, ruff clean.
 - 084 Backend production — Completed (gunicorn start command in `render.yaml`, prod settings via env, health path `/api/v1/health/`; `manage.py check --deploy` under prod-like env: no issues; local gunicorn smoke test: health 200, HTTP→HTTPS 301)
 - 085 Frontend production — Completed (`VITE_API_BASE_URL` env-driven, prod build passes with prod-like URL embedded, bundle grep: 0 secret patterns, no client router so no SPA rewrites needed — documented in README/D14)
 - 086 Hosting choice — Completed (Render free tier verified 2026-12-05 against render.com/docs/free + static-sites: 15-min spin-down, ~1 min wake, 750 free hours, ephemeral FS, static CDN always-on; DECISIONS D13; no paid plan)
-- 087 Deploy backend — Pending USER ACTION (Render account created 2026-12-05 via GitHub, repo connected, but Render requires a credit card for identity verification — owner has none; HF Docker Spaces now require paid PRO; recommended no-card path: Vercel Hobby serverless, see `docs/VERCEL_DEPLOY.md`)
-- 088 Deploy frontend — Pending USER ACTION (same: Vercel single deployment serves frontend static + Django API same-origin, `docs/VERCEL_DEPLOY.md`; Render/HF paths kept as alternatives)
-- 089 Production-issue prep — Completed for prep only (CORS/HTTPS config, backend timeouts verified, frontend cold-start UX: health retries + "waking up" status, elapsed-time waiting message, 120 s client timeout; no keep-alive tricks; hosted-env testing awaits 087/088)
-- 090 Final link verification — Pending (cannot verify hosted links before deploy; checklist in README "Deployment" step 7)
+- 087 Deploy backend — Completed 2026-12-05 (deployed on Vercel Hobby serverless; history: Render account created via GitHub but Render requires a credit card for identity verification — owner has none; HF Docker Spaces require paid PRO; see `docs/VERCEL_DEPLOY.md`)
+- 088 Deploy frontend — Completed 2026-12-05 (same Vercel single deployment serves frontend static + Django API same-origin at https://spotter-weather-routing-rho.vercel.app; Render/HF paths kept as alternatives)
+- 089 Production-issue prep — Completed for prep only (CORS/HTTPS config, backend timeouts verified, frontend cold-start UX: health retries + "waking up" status, elapsed-time waiting message, 120 s client timeout; no keep-alive tricks; hosted-env testing done live 2026-12-05 after 087/088)
+- 090 Final link verification — Completed 2026-12-05 (live URL loads the app, health `{"status":"ok"}`, live Dallas→Houston plan verified in browser)
 
 ## Phase 10 — Docs + delivery prep (1h budget)
 - 091 Professional README — Completed (overview, links table, features, architecture, run locally, env vars, APIs, risk summary, Render deployment steps, testing, docs index, attribution)
@@ -128,7 +128,7 @@ Backend status after Phase 6: 150 pytest tests passing, ruff clean.
 - 099 Final delivery report — Completed (`docs/DELIVERY.md`: delivery table, coverage, per-task 081–100 status, remaining owner actions)
 - 100 Submission — Pending USER ACTION (nothing sent to Spotter; exact Teamtailor submission steps in `docs/DELIVERY.md`, explicit owner approval required)
 
-Backend status after Phase 9: 164 pytest tests passing, ruff clean.
+Backend status: 168 pytest tests passing (164 at Phase 9 + 4 ORS-alternatives tests), ruff clean.
 Frontend: oxlint clean, production build passing.
 
 ## Time log
@@ -141,4 +141,5 @@ Frontend: oxlint clean, production build passing.
 - 2026-12-05: Phase 7 UI + map (session 6)
 - 2026-12-05: Phase 8 UX + tests + QA review (session 6)
 - 2026-12-05: Phase 9 security + production prep (session 7)
-- 2026-12-05: Phase 10 docs + delivery prep (session 7; clean-room 098 blocked pending owner go-ahead)
+- 2026-12-05: Phase 10 docs + delivery prep (session 7; clean-room 098 passed with owner approval)
+- 2026-12-05: Deployment + ORS key + live fixes (Vercel live, 022/087/088/090 done; ORS host migration + alternatives cap fix, D15)

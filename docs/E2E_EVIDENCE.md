@@ -94,9 +94,12 @@ load 45,000 lb, sampling every 50 miles.
 
 ## Honest limits observed
 
-- OSRM demo alternatives are best-effort (1–2 routes here); 3
-  reliable alternatives need the OpenRouteService key (task 022,
-  pending user). Shortfalls are always warned, never fabricated.
+- OSRM demo alternatives are best-effort (1–2 routes here).
+  Update 2026-12-05: ORS key configured (task 022 done); live
+  Dallas→Houston returned 2 routes (ORS truck + OSRM) — ORS
+  alternatives are capped at ~100 km route distance (D15), so
+  long trips get 1 ORS route + OSRM supplementation. Shortfalls
+  are always warned, never fabricated.
 - Per-point ETAs are proportional estimates
   (`timing_is_estimate: true`), disclosed in every response.
 - Weather/risk values reflect the live forecast at run time and

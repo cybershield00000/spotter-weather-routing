@@ -98,13 +98,16 @@ reports, or driver judgment.
   recording.
 - **No frontend unit tests** (Vitest not set up). Frontend
   correctness rests on strict TypeScript build, oxlint, and the
-  live API contract. Backend logic is covered by 164 pytest tests.
+  live API contract. Backend logic is covered by 168 pytest tests.
 - Provider behavior is tested with fixtures/mocks plus live
   spot-checks; live weather values are time-dependent and cannot
   be regression-tested deterministically.
-- The hosted deployment itself (tasks 087/088/090) is **not yet
-  verified** — it requires the owner's Render account. `render.yaml`
-  and step-by-step instructions are prepared; see README.
+- The hosted deployment (tasks 087/088/090) is live and verified
+  2026-12-05 on Vercel Hobby
+  (https://spotter-weather-routing-rho.vercel.app). Vercel limits
+  apply: ephemeral `/tmp` SQLite per instance (stateless flow),
+  60 s function cap, cold starts after idle. The real-browser
+  pass above is still owed.
 
 ## Product scope
 

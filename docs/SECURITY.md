@@ -82,7 +82,8 @@ tree and full git history. No secret values appear in this document.
    covers Django admin assets. `backend/staticfiles/` is gitignored.
 
 New regression coverage: `backend/tests/test_security.py` (10 tests).
-Full suite after Phase 9 hardening: **164 passed**, ruff clean.
+Full suite after Phase 9 hardening: **164 passed** (168 current
+suite after the ORS-alternatives fix), ruff clean.
 
 ## Repository secret scan (task 082)
 

@@ -17,9 +17,9 @@ safest route based on **weather, load weight, and travel time**.
 | Deliverable | Status |
 |---|---|
 | GitHub repository | https://github.com/cybershield00000/spotter-weather-routing (private) |
-| Hosted frontend | Pending — owner deploys via `render.yaml` (see Deployment) |
-| Hosted backend | Pending — same Blueprint |
-| Backend health check | Pending — `<backend-url>/api/v1/health/` |
+| Hosted frontend | Live — https://spotter-weather-routing-rho.vercel.app (Vercel Hobby, single deployment) |
+| Hosted backend | Live — same Vercel deployment (Django serverless function, same origin) |
+| Backend health check | Verified — https://spotter-weather-routing-rho.vercel.app/api/v1/health/ → `{"status":"ok"}` |
 | Loom walkthrough (5–10 min) | Pending — script ready in `docs/LOOM_SCRIPT.md`; owner records |
 
 ## Why this app exists
@@ -63,7 +63,8 @@ heatmap.
   Responsive and keyboard-accessible; risk always labeled in text.
 - Production-ready backend: env-driven settings, gunicorn +
   WhiteNoise, HTTPS/HSTS hardening, `check --deploy` clean,
-  Render Blueprint included.
+  Deployed on Vercel Hobby (serverless Django + static frontend,
+  same origin); Render/HF paths kept as documented alternatives.
 
 ## Architecture
 
@@ -78,7 +79,7 @@ All risk logic lives in the backend (`backend/planner/risk/`);
 the frontend only renders results. Provider responses are
 normalized at the boundary, so providers can be swapped without
 touching risk logic. Details: `docs/ARCHITECTURE.md`,
-`docs/ALGORITHMS.md`, `docs/DECISIONS.md` (D1–D14).
+`docs/ALGORITHMS.md`, `docs/DECISIONS.md` (D1–D15).
 
 ## Tech stack (pinned versions)
 
@@ -87,7 +88,7 @@ touching risk logic. Details: `docs/ARCHITECTURE.md`,
   (see `backend/requirements.txt`)
 - Node v24.22.1, React 19.3.1, TypeScript 7.0.2, Vite 8.4.1,
   Leaflet 1.9.4, react-leaflet 5.0.0 (see `frontend/package.json`)
-- Tests/quality: pytest (164 tests), Ruff, oxlint, GitHub Actions CI
+- Tests/quality: pytest (168 tests), Ruff, oxlint, GitHub Actions CI (green)
 
 ## Run locally
 
@@ -126,27 +127,27 @@ LA→SF).
 
 ## Environment variables
 
-Backend (repo-root `.env` locally; Render env in production):
+Backend (repo-root `.env` locally; host env — Vercel Production — in production):
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `DJANGO_SECRET_KEY` | Yes (prod) | Django secret. Production refuses to start with the dev fallback. On Render: generated automatically. |
+| `DJANGO_SECRET_KEY` | Yes (prod) | Django secret. Production refuses to start with the dev fallback. Set in the host's env vars (Vercel Production). |
 | `DJANGO_DEBUG` | No (default `true`) | Set `false` in production. |
-| `DJANGO_ALLOWED_HOSTS` | No | Comma-separated hosts. Default `localhost,127.0.0.1`; Render Blueprint uses `.onrender.com` (tighten after deploy). |
+| `DJANGO_ALLOWED_HOSTS` | No | Comma-separated hosts. Default `localhost,127.0.0.1`; Vercel Production uses `.vercel.app`. |
 | `CORS_ALLOWED_ORIGINS` | Prod | Comma-separated frontend origins allowed to call the API. Default: Vite dev origins. |
 | `CSRF_TRUSTED_ORIGINS` | Prod | Comma-separated trusted origins (backend's own public URL). |
 | `ROUTING_API_KEY` | No | Free OpenRouteService key; enables truck-profile routing. Empty = OSRM demo fallback. Lives only in `.env` / host env — never in git. |
 | `DJANGO_SECURE_SSL_REDIRECT` | No | Override HTTPS redirect (default: on when `DEBUG=false`). |
 | `MAX_CHECKPOINTS_PER_ROUTE` | No (default 500) | Work bound per route. |
 | `OPEN_METEO_CACHE_TTL_SECONDS` | No (default 900) | Weather cache lifetime. |
-| `PYTHON_VERSION` | Render only | Pins Python on Render (`3.12.3` in `render.yaml`). |
+| `PYTHON_VERSION` | Render alternative only | Pins Python on Render (`3.12.3` in `render.yaml`). Not used on Vercel. |
 
-Frontend (build-time; `frontend/.env` locally, Render env in prod):
+Frontend (build-time; `frontend/.env` locally, host env in prod):
 
 | Variable | Required | Purpose |
 |---|---|---|
 | `VITE_API_BASE_URL` | Prod | Backend base URL baked into the bundle (default `http://localhost:8000`). Changing it requires a rebuild. |
-| `NODE_VERSION` | Render only | Pins Node on Render (`24.22.1` in `render.yaml`). |
+| `NODE_VERSION` | Render alternative only | Pins Node on Render (`24.22.1` in `render.yaml`). Not used on Vercel. |
 
 ## APIs used
 
@@ -160,7 +161,7 @@ Frontend (build-time; `frontend/.env` locally, Render env in prod):
   missing forecasts shown as Unknown — never faked). See D8.
 - **Map tiles:** OpenStreetMap standard tiles with attribution.
 
-### Optional: enable OpenRouteService (task 022 — owner action)
+### OpenRouteService (task 022 — done in production 2026-12-05; local setup below)
 
 1. Sign up free at https://account.heigit.org/signup (no payment needed).
 2. Create an API key in the HeiGIT dashboard (API Key page). Note: the
@@ -168,8 +169,9 @@ Frontend (build-time; `frontend/.env` locally, Render env in prod):
    (the old api.openrouteservice.org host was shut down 2026-11-24).
 3. Put it in the project `.env` file as `ROUTING_API_KEY=<your key>`.
    Never paste the key in chat, commits, or screenshots; `.env` is
-   gitignored. (On Render, set it in the backend service's
-   Environment settings instead.)
+   gitignored. (In production the key is already set as the
+   Vercel Production env var `ROUTING_API_KEY`; on Render it would
+   go in the backend service's Environment settings.)
 4. Restart the backend. Responses will then show
    `"provider": "openrouteservice"` and truck-profile routes.
 
@@ -193,11 +195,14 @@ fewest High miles → lowest average risk → shortest travel time.
 Routes with any No Travel checkpoint or incomplete weather are
 ineligible (D3/D4).
 
-## Deployment (owner action)
+## Deployment
 
-Prepared paths; nothing is deployed until the owner applies one:
+**Live since 2026-12-05 on Vercel Hobby:**
+https://spotter-weather-routing-rho.vercel.app (health endpoint
+verified; live Dallas→Houston plan returns ORS truck + OSRM routes).
+Paths considered (history):
 
-- **Vercel Hobby (recommended — free, no credit card):** one
+- **Vercel Hobby (live — free, no credit card):** one
   deployment from this repo — React frontend as static output,
   Django as a Python serverless function (`api/index.py`,
   `vercel.json`), same origin. Exact steps:
@@ -216,7 +221,7 @@ Prepared paths; nothing is deployed until the owner applies one:
   (~1 min wake); static frontend is CDN-served and always on;
   750 free instance hours/month.
 
-### Render steps
+### Render steps (alternative path — blocked by card requirement; kept for reference)
 
 Step by step:
 
@@ -277,7 +282,7 @@ and `VITE_API_BASE_URL`.
 
 ## Testing
 
-- Backend: 164 pytest tests (risk boundaries, sampling/ETA/timezones,
+- Backend: 168 pytest tests (risk boundaries, sampling/ETA/timezones,
   ranking, provider failures, security hardening) + Ruff.
   `cd backend && .venv/bin/python -m pytest -q`
 - Frontend: strict TypeScript build + oxlint.
@@ -307,7 +312,7 @@ slider. Out of scope: user accounts, payments, fleet management.
 
 - `docs/REQUIREMENTS.md` — official requirements
 - `docs/TRACEABILITY.md` — requirement → code → test matrix
-- `docs/DECISIONS.md` — engineering decisions D1–D14
+- `docs/DECISIONS.md` — engineering decisions D1–D15
 - `docs/ARCHITECTURE.md` — data flow and module responsibilities
 - `docs/API.md` — REST API contract with examples
 - `docs/ALGORITHMS.md` — sampling, ETA, risk, ranking, heatmap

@@ -5,10 +5,10 @@ Base path: `/api/v1/`. All bodies are JSON. Errors are structured:
 `{"error": {"code": "validation_error", "fields": {"<field>": "<msg>"}}}`.
 
 Verified against the implementation on 2026-12-05 (Phase 9).
-Local base URL: `http://localhost:8000`. Hosted base URL: the
-Render backend URL once deployed by the owner (see README
-"Deployment"); the frontend reads it from `VITE_API_BASE_URL` at
-build time. No authentication is required; no API keys appear in
+Local base URL: `http://localhost:8000`. Hosted base URL:
+`https://spotter-weather-routing-rho.vercel.app` (Vercel, same
+origin for frontend + API); locally the frontend reads the API
+base from `VITE_API_BASE_URL` at build time. No authentication is required; no API keys appear in
 requests or responses. Request bodies are capped at 1 MB
 (`DATA_UPLOAD_MAX_MEMORY_SIZE`).
 

@@ -8,18 +8,18 @@ Report date: 2026-12-05. Status values: Verified / Pending / Blocked.
 | Item | Status | Detail |
 |---|---|---|
 | GitHub Repository | Verified | https://github.com/cybershield00000/spotter-weather-routing (private, owned by the project owner) |
-| Hosted Frontend | Pending (owner action) | Not deployed yet. `render.yaml` + README "Deployment" steps ready; needs the owner's Render account (task 088) |
-| Hosted Backend | Pending (owner action) | Not deployed yet. Same Blueprint; gunicorn + prod settings verified locally (task 087) |
-| Health Check | Verified locally; Pending hosted | `GET /api/v1/health/` → `{"status":"ok"}` verified under gunicorn with production settings; hosted URL pending deploy |
+| Hosted Frontend | Verified (live) | https://spotter-weather-routing-rho.vercel.app — Vercel Hobby single deployment (task 088 done 2026-12-05) |
+| Hosted Backend | Verified (live) | Same Vercel deployment — Django serverless function, same origin (task 087 done 2026-12-05) |
+| Health Check | Verified (hosted) | `GET https://spotter-weather-routing-rho.vercel.app/api/v1/health/` → `{"status":"ok"}` verified live 2026-12-05 (also verified locally under gunicorn) |
 | Loom Video | Pending (owner action) | Script ready (`docs/LOOM_SCRIPT.md`); owner records in their own voice (task 096) |
-| Final Commit SHA | Verified | Code/docs commit `69df2f4` (Phase 9–10 hardening + docs); this report ships in the following docs commit — see `git log` on GitHub for the tip SHA |
-| Automated Tests | Verified | Backend 164 pytest passed, Ruff clean; frontend oxlint clean, `tsc` + Vite production build passes; CI workflow in `.github/workflows/ci.yml` |
+| Final Commit SHA | Verified | See `git log` on GitHub for the current tip SHA (deployment + ORS fixes after `69df2f4`: `bd6f7c3`, `7e5cee5`, `fa863b6`, `c807c64`, `a330a5e`, plus docs/fix commits) |
+| Automated Tests | Verified | Backend 168 pytest passed, Ruff clean; frontend oxlint clean, `tsc` + Vite production build passes; GitHub Actions CI green on main (verified 2026-12-05) |
 | Live Integration Test | Verified | Real provider runs (OSRM/Nominatim/Open-Meteo): Dallas→Houston, LA→SF, Dallas→Denver — see `docs/E2E_EVIDENCE.md` |
 | Clean-room Restart Test (098) | Passed — 2026-12-05 | Owner approved running the test despite the execution-risk flag. Fresh clone at commit `1467e40`: backend venv + install + migrations OK, **164 pytest passed**, ruff clean, frontend `npm ci` + production build OK, `GET /api/v1/health/` returned `{"status":"ok"}`, live `POST /api/v1/plan/` Dallas→Houston returned HTTP 200 with 1 real route (238.48 mi, 11 checkpoints, OSRM); weather provider was rate-limited at that moment and honestly reported Unknown (no fabrication). Temp clone removed after the test |
 | Known Limitations | Verified (documented) | `docs/LIMITATIONS.md` |
-| Unfinished Requirements | Pending (owner actions) | Tasks 022 (ORS key), 087/088 (deploy), 090 (hosted link verification), 096 recording, 100 (submission) — see below. Task 098 passed 2026-12-05 (above) |
+| Unfinished Requirements | Pending (owner actions) | Only task 100 (Loom recording + submission, explicit owner approval) — see below. Tasks 022, 087/088, 090, 098 all done 2026-12-05 |
 | Total Work Time | In progress vs budget | 8 sessions logged 2026-12-05 (Phases 1–8) + Phase 9–10 session; see `TASKS.md` time log. Spotter budget: ≤4 days, ≤16 work hours |
-| Estimated Operating Cost | Verified $0 | Free tiers only: OSRM demo / ORS free, Open-Meteo free, Nominatim free, Render free (no payment method) |
+| Estimated Operating Cost | Verified $0 | Free tiers only: OSRM demo / ORS free, Open-Meteo free, Nominatim free, Vercel Hobby free (no payment method) |
 
 ## What was built
 
@@ -39,7 +39,9 @@ Report date: 2026-12-05. Status values: Verified / Pending / Blocked.
 - **Production prep (Phase 9):** env-driven CORS/CSRF origins,
   request-size limits, HTTPS/HSTS hardening, secret-key fail-loud
   guard, WhiteNoise, `check --deploy` clean, gunicorn smoke-tested,
-  repo+history secret scan clean, Render Blueprint (`render.yaml`)
+  repo+history secret scan clean, deployed live on Vercel Hobby
+  (`vercel.json` + `api/index.py`); Render Blueprint (`render.yaml`)
+  kept as alternative (Render blocked by card requirement)
   with pinned Python/Node versions and generated-secret wiring.
 - **Docs (Phase 10):** professional README with deployment steps,
   `ALGORITHMS.md`, finalized `API.md`, `LIMITATIONS.md`, `DEMO.md`,
@@ -51,10 +53,10 @@ Full matrix: `docs/TRACEABILITY.md`. Summary: R1–R9 implemented
 and tested (R2's "3 routes" is provider-dependent without the ORS
 key — shortfalls warned, never fabricated; R7/R8 verified via
 live API + production preview, real-browser pass still pending).
-R10 (hosted app) and R11 (Loom) are prepared but require owner
-accounts/actions. R12 (budget) tracked in `TASKS.md`.
+R10 (hosted app) is live on Vercel; R11 (Loom) script is ready
+and recording is the owner's (part of task 100). R12 (budget) tracked in `TASKS.md`.
 
-Test evidence: 164 backend tests (threshold boundaries, sampling,
+Test evidence: 168 backend tests (threshold boundaries, sampling,
 timezones/DST, ranking, provider failures, security), frontend
 build+lint green, live E2E runs in `docs/E2E_EVIDENCE.md`, QA
 review in `docs/QA_REVIEW.md`, security review + secret scan in
@@ -67,11 +69,11 @@ review in `docs/QA_REVIEW.md`, security review + secret scan in
 - 083 Git history organization — **Done** (meaningful phase commits; see `git log`)
 - 084 Backend production prep — **Done** (gunicorn, env prod settings, `check --deploy` clean, smoke-tested)
 - 085 Frontend production prep — **Done** (`VITE_API_BASE_URL`, prod build, bundle secret-free, no SPA rewrites needed — documented)
-- 086 Hosting choice — **Done** (Render free tier, terms verified 2026-12-05, D13)
-- 087 Deploy backend — **Not done (owner action)** — `render.yaml` + README steps ready
-- 088 Deploy frontend — **Not done (owner action)** — same Blueprint
-- 089 Production-issue prep — **Done (prep only)** — CORS/HTTPS config, cold-start UX, timeouts; hosted-env testing still needs 087/088
-- 090 Final link verification — **Not done** — checklist in README "Deployment" step 7; needs hosted URLs
+- 086 Hosting choice — **Done** (Render free tier evaluated, D13; blocked in practice by Render's card requirement — live hosting is Vercel Hobby, see `docs/VERCEL_DEPLOY.md`)
+- 087 Deploy backend — **Done 2026-12-05** — live on Vercel Hobby (Django serverless)
+- 088 Deploy frontend — **Done 2026-12-05** — same Vercel deployment, https://spotter-weather-routing-rho.vercel.app
+- 089 Production-issue prep — **Done** — CORS/HTTPS config, cold-start UX, timeouts; hosted-env verified live after 087/088
+- 090 Final link verification — **Done 2026-12-05** — live app + health + Dallas→Houston plan verified in browser
 - 091 Professional README — **Done**
 - 092 Algorithm docs — **Done** (`docs/ALGORITHMS.md`)
 - 093 API docs finalized — **Done** (verified against code 2026-12-05)
@@ -83,8 +85,13 @@ review in `docs/QA_REVIEW.md`, security review + secret scan in
 - 099 Final delivery report — **Done** (this file)
 - 100 Submission — **Not done (owner action, explicit approval required)** — steps below
 
-Earlier pending item: 022 (free OpenRouteService API key in
-`.env`) remains an owner action; the app works without it via OSRM.
+Task 022 — **Done 2026-12-05**: HeiGIT verified, free ORS key set
+by the owner as Vercel Production env var `ROUTING_API_KEY`
+(value never in chat/git/docs). ORS base URL is
+`https://api.heigit.org/openrouteservice` (old host shut down
+2026-11-24); alternatives omitted over ~90 km straight-line with
+OSRM supplementation (D15). Verified live: Dallas→Houston
+returned 2 routes (ORS truck + OSRM), weather coverage 100%.
 
 ## Clean-room runbook (task 098 — run only with owner approval)
 
@@ -102,22 +109,19 @@ cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 cd ../frontend && npm ci && npm run lint && npm run build
 ```
 
-Expected: 164 tests pass, lint/build green, health returns
+Expected: 168 tests pass (current suite), lint/build green, health returns
 `{"status":"ok"}`. Any failure = fix in the main repo, push, and
 re-run from a fresh clone. Never commit the temp `.env`.
 
 ## Remaining owner actions (in order)
 
-1. **(Optional, 022)** Create the free OpenRouteService key and
-   put it in the local `.env` (`ROUTING_API_KEY`) and/or Render
-   env — never in chat/git/docs.
+1. ~~ORS key (022)~~ — **done 2026-12-05** (Vercel Production
+   env var `ROUTING_API_KEY`).
 2. ~~Approve and run the clean-room test (098)~~ — **done
    2026-12-05, passed** (see table above).
-3. **Deploy (087/088):** create the Render account and apply
-   `render.yaml` following README "Deployment" steps 1–6.
-4. **Verify hosted links (090):** README step 7 checklist from a
-   private browser window; fill the real URLs into the table
-   above.
+3. ~~Deploy (087/088)~~ — **done 2026-12-05** on Vercel Hobby:
+   https://spotter-weather-routing-rho.vercel.app
+4. ~~Verify hosted links (090)~~ — **done 2026-12-05**.
 5. **Real-browser pass:** open the hosted app, click routes/
    checkpoints, drag the slider, check mobile layout (closes the
    task-079 gap in `docs/E2E_EVIDENCE.md`).

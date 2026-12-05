@@ -177,14 +177,14 @@ Deployment itself is an owner action (account + Blueprint apply);
 prep and instructions are complete (D13, README).
 
 **22. What would you do next with more time?**
-Real-browser Playwright E2E; ORS key for truck-profile routes by
-default; departure-time search ("find a safer hour") using the
+Real-browser Playwright E2E; (ORS truck-profile key is configured
+in production since 2026-12-05); departure-time search ("find a safer hour") using the
 existing 49 frames; traffic-aware ETAs; a managed database only
 if saved trips/accounts enter scope.
 
 ## Numbers to have ready
 
-- Backend: 164 pytest tests, ruff clean. Frontend: tsc + Vite
+- Backend: 168 pytest tests, ruff clean. Frontend: tsc + Vite
   build + oxlint clean. CI runs both on every push.
 - Live E2E: Dallas→Houston (1 route, 238 mi), LA→SF (2 routes,
   tie broken by travel time), Dallas→Denver (2 routes, 795/880 mi,

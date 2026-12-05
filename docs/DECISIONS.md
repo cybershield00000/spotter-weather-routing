@@ -52,7 +52,8 @@ Each decision: problem, options, chosen approach, reason.
 - Options compared:
   - **OpenRouteService**: free tier with API key (signup required),
     `driving-hgv` truck profile, `alternative_routes` with target_count.
-    Best fit, but needs the user's own key (task 022, pending user).
+    Best fit; needs the user's own key (task 022 — done 2026-12-05,
+    key in Vercel Production env var `ROUTING_API_KEY`).
   - **TomTom**: real truck routing (`travelMode=truck`, alternatives),
     but needs a key/account and has no usable free path without signup;
     not implemented.
@@ -166,8 +167,15 @@ Each decision: problem, options, chosen approach, reason.
 - Reason: bounded, honest failure behavior without sacrificing
   calculation correctness for speed.
 
-## D13. Hosting: Render free tier (Phase 9, task 086)
-- Decision: host on Render's free tier — Django as a Free web
+## D13. Hosting: Render free tier (Phase 9, task 086) — superseded in practice
+- **Update 2026-12-05:** Render requires a credit card for identity
+  verification before creating any service; the owner has none, and
+  Hugging Face Docker Spaces require paid PRO. Live hosting is
+  therefore **Vercel Hobby** (free, no card): Django as a Python
+  serverless function + React static output, same origin — see
+  `docs/VERCEL_DEPLOY.md`. The Render evaluation below is kept as
+  history; `render.yaml` remains as an alternative path.
+- Original decision: host on Render's free tier — Django as a Free web
   service (gunicorn) and React as a free static site (CDN), declared
   in `render.yaml`. No paid plan, no payment method. The owner
   applies the Blueprint from their own Render account (tasks

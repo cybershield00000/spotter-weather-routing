@@ -114,28 +114,28 @@ Show: repo tree (GitHub or editor), `docs/ARCHITECTURE.md` flow.
 
 Show: terminal test run (or CI green check), `docs/E2E_EVIDENCE.md`.
 
-> "The backend has 164 pytest tests: every official threshold
+> "The backend has 168 pytest tests: every official threshold
 > boundary, checkpoint sampling, timezone and DST handling,
 > ranking tie-breaks, provider failures like timeouts and rate
 > limits. Ruff, TypeScript, and the production build are green in
 > CI. I verified the full pipeline live against the real providers
 > — the evidence file shows the actual runs."
 
-> "For deployment, the app is configured for Render's free tier:
-> gunicorn backend with production settings from environment
-> variables, static frontend on the CDN. `manage.py check
+> "The app is deployed live on Vercel's free Hobby plan: the
+> Django backend runs as a serverless function and the React
+> frontend is served from the same origin. `manage.py check
 > --deploy` is clean, secrets live only in environment variables,
 > and the repository history was scanned for leaked keys — clean."
 
-(If hosted by recording time, show the live URL instead of
-describing it. If not yet deployed, say so honestly and show
-`render.yaml`.)
+(Show the live URL: https://spotter-weather-routing-rho.vercel.app
+— it is deployed and verified.)
 
 ## 08:00–09:00 — Limitations and conclusion
 
-> "Known limitations, all documented: without an OpenRouteService
-> key, routing uses OSRM's car profile and alternatives are
-> best-effort; per-point ETAs are proportional estimates and are
+> "Known limitations, all documented: the OpenRouteService truck
+> profile is configured in production, but its alternatives are
+> capped at about 100 km, so long trips combine one truck route
+> with OSRM options and say so; per-point ETAs are proportional estimates and are
 > flagged as such; the heatmap is a corridor estimate; free
 > hosting has cold starts. I prioritized correctness and honesty
 > over extra features: no fabricated routes, no fake weather, no
