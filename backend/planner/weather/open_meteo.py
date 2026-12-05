@@ -43,6 +43,8 @@ from datetime import UTC, datetime, timedelta
 
 import requests
 
+from planner.http_utils import request_with_retries
+
 OPEN_METEO_URL = os.environ.get(
     'OPEN_METEO_URL', 'https://api.open-meteo.com/v1/forecast'
 )
@@ -295,12 +297,17 @@ class OpenMeteoClient:
             'end_date': end_date,
         }
         try:
-            response = requests.get(
+            response = request_with_retries(
+                'GET',
                 OPEN_METEO_URL,
                 params=params,
                 headers={'User-Agent': USER_AGENT},
                 timeout=REQUEST_TIMEOUT,
             )
+        except requests.Timeout as exc:
+            raise WeatherError(
+                'Weather provider timed out.', code='provider_timeout'
+            ) from exc
         except requests.RequestException as exc:
             raise WeatherError(f'Weather provider unreachable: {exc}') from exc
         if response.status_code == 429:

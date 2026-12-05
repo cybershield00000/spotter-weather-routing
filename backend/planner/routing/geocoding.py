@@ -9,6 +9,8 @@ import os
 
 import requests
 
+from planner.http_utils import request_with_retries
+
 NOMINATIM_URL = os.environ.get(
     'NOMINATIM_URL', 'https://nominatim.openstreetmap.org/search'
 )
@@ -47,7 +49,8 @@ def geocode(query, limit=5):
     if not query:
         raise GeocodingError('Geocoding query is empty.', code='validation_error')
     try:
-        response = requests.get(
+        response = request_with_retries(
+            'GET',
             NOMINATIM_URL,
             params={
                 'q': query,
@@ -58,6 +61,10 @@ def geocode(query, limit=5):
             headers={'User-Agent': USER_AGENT},
             timeout=REQUEST_TIMEOUT,
         )
+    except requests.Timeout as exc:
+        raise GeocodingError(
+            'Geocoding provider timed out.', code='provider_timeout'
+        ) from exc
     except requests.RequestException as exc:
         raise GeocodingError(f'Geocoding provider unreachable: {exc}') from exc
     if response.status_code == 429:

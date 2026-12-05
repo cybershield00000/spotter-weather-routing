@@ -57,8 +57,8 @@ def test_plan_valid_payload_no_longer_returns_501(client):
         return [], departure_at.isoformat(), {'known': 0, 'total': total, 'ratio': 0.0}, []
 
     with (
-        patch('planner.api.views.get_routes', return_value=(routes, [])),
-        patch('planner.api.views.attach_weather', side_effect=_no_weather),
+        patch('planner.services.planning.get_routes', return_value=(routes, [])),
+        patch('planner.services.planning.attach_weather', side_effect=_no_weather),
     ):
         response = client.post('/api/v1/plan/', payload, format='json')
     assert response.status_code == 200

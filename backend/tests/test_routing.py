@@ -76,6 +76,7 @@ NOMINATIM_RESPONSE = [
 def _mock_response(payload, status_code=200):
     response = Mock()
     response.status_code = status_code
+    response.headers = {}
     response.json.return_value = payload
     return response
 
@@ -166,8 +167,8 @@ def test_eta_uses_provider_times_when_present():
 
 def test_get_routes_osrm_default_without_key(monkeypatch):
     monkeypatch.delenv('ROUTING_API_KEY', raising=False)
-    with patch.object(
-        providers.requests, 'get', return_value=_mock_response(OSRM_RESPONSE)
+    with patch(
+        'planner.http_utils.requests.request', return_value=_mock_response(OSRM_RESPONSE)
     ) as mock_get:
         routes, warnings = providers.get_routes((32.7767, -96.7970), (29.7604, -95.3698))
     assert mock_get.called
@@ -177,8 +178,8 @@ def test_get_routes_osrm_default_without_key(monkeypatch):
 
 def test_get_routes_ors_when_key_set(monkeypatch):
     monkeypatch.setenv('ROUTING_API_KEY', 'test-key-not-real')
-    with patch.object(
-        providers.requests, 'post', return_value=_mock_response(ORS_RESPONSE)
+    with patch(
+        'planner.http_utils.requests.request', return_value=_mock_response(ORS_RESPONSE)
     ) as mock_post:
         routes, _ = providers.get_routes((32.7767, -96.7970), (29.7604, -95.3698))
     assert mock_post.called
@@ -188,8 +189,8 @@ def test_get_routes_ors_when_key_set(monkeypatch):
 # --- 023 geocoding ---
 
 def test_geocode_candidates():
-    with patch.object(
-        geocoding.requests, 'get', return_value=_mock_response(NOMINATIM_RESPONSE)
+    with patch(
+        'planner.http_utils.requests.request', return_value=_mock_response(NOMINATIM_RESPONSE)
     ):
         candidates = geocoding.geocode('Dallas')
     assert len(candidates) == 2
@@ -246,12 +247,12 @@ def _no_weather(routes_checkpoints, departure_at, display_tz, client=None):
 
 def test_plan_returns_real_routes(client):
     with (
-        patch('planner.api.views.resolve_place', side_effect=[
+        patch('planner.services.planning.resolve_place', side_effect=[
             ({'name': 'Dallas, TX', 'lat': 32.7767, 'lon': -96.7970}, []),
             ({'name': 'Houston, TX', 'lat': 29.7604, 'lon': -95.3698}, []),
         ]),
-        patch('planner.api.views.get_routes', return_value=(_fake_routes(), [])),
-        patch('planner.api.views.attach_weather', side_effect=_no_weather),
+        patch('planner.services.planning.get_routes', return_value=(_fake_routes(), [])),
+        patch('planner.services.planning.attach_weather', side_effect=_no_weather),
     ):
         response = client.post('/api/v1/plan/', VALID_PAYLOAD, format='json')
     assert response.status_code == 200
@@ -259,10 +260,18 @@ def test_plan_returns_real_routes(client):
     assert len(body['routes']) == 2
     assert body['routes'][0]['geometry'][0] == [32.7767, -96.7970]
     assert body['routes'][0]['checkpoints']  # Phase 4 sampling wired in
-    assert body['routes'][0]['risk_miles'] is None  # Phase 5, not faked
+    # Phase 5/6: weather stub is all-Unknown, so risk miles are Unknown
+    # (never faked as Low) and no route is eligible.
+    risk_miles = body['routes'][0]['risk_miles']
+    assert risk_miles['unknown'] == pytest.approx(
+        body['routes'][0]['distance_miles'], abs=0.05
+    )
+    assert body['routes'][0]['eligible'] is False
+    assert body['routes'][0]['checkpoints'][0]['risk']['level'] == 'unknown'
     assert body['recommended_route_id'] is None
+    assert 'Postpone' in body['recommendation_reason']
     assert body['data_sources']['routing'] == 'osrm'
-    assert any('Phases 5-6' in w for w in body['warnings'])
+    assert not any('Phases 5-6' in w for w in body['warnings'])
 
 
 def test_plan_accepts_coordinate_objects(client):
@@ -270,8 +279,8 @@ def test_plan_accepts_coordinate_objects(client):
     payload['origin'] = {'lat': 32.7767, 'lon': -96.7970}
     payload['destination'] = {'lat': 29.7604, 'lon': -95.3698}
     with (
-        patch('planner.api.views.get_routes', return_value=(_fake_routes(), [])),
-        patch('planner.api.views.attach_weather', side_effect=_no_weather),
+        patch('planner.services.planning.get_routes', return_value=(_fake_routes(), [])),
+        patch('planner.services.planning.attach_weather', side_effect=_no_weather),
     ):
         response = client.post('/api/v1/plan/', payload, format='json')
     assert response.status_code == 200
@@ -300,11 +309,11 @@ def test_plan_validation(client, patch_payload, field):
 
 def test_plan_no_route_returns_404(client):
     with (
-        patch('planner.api.views.resolve_place', side_effect=[
+        patch('planner.services.planning.resolve_place', side_effect=[
             ({'name': 'A', 'lat': 0.0, 'lon': 0.0}, []),
             ({'name': 'B', 'lat': 1.0, 'lon': 1.0}, []),
         ]),
-        patch('planner.api.views.get_routes', side_effect=providers.NoRouteError()),
+        patch('planner.services.planning.get_routes', side_effect=providers.NoRouteError()),
     ):
         response = client.post('/api/v1/plan/', VALID_PAYLOAD, format='json')
     assert response.status_code == 404

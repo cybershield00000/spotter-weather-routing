@@ -32,13 +32,14 @@ END_EPSILON_MILES = 1e-6
 
 @dataclass
 class Checkpoint:
-    """One sampled point along a route (weather attached later)."""
+    """One sampled point along a route (weather/risk attached later)."""
 
     distance_miles: float
     lat: float
     lon: float
     eta: object = None  # aware datetime (UTC internally), set by sampler
     weather: object = None  # dict from weather service, or None = Unknown
+    risk: object = None  # CheckpointRisk from risk engine (Phase 5)
 
 
 def checkpoint_distances(total_miles, interval_miles):

@@ -52,6 +52,7 @@ def _straight_route(total_miles=110.0, duration=7200.0):
 def _mock_response(payload, status_code=200):
     response = Mock()
     response.status_code = status_code
+    response.headers = {}
     response.json.return_value = payload
     return response
 
@@ -307,8 +308,8 @@ def test_timezone_does_not_shift_weather_matching():
 def test_client_batches_and_dedupes_locations():
     client = OpenMeteoClient()
     payload = _hourly_payload(datetime(2026, 12, 6, 0, 0), hours=4)
-    with patch.object(
-        open_meteo.requests, 'get', return_value=_mock_response([payload, payload])
+    with patch(
+        'planner.http_utils.requests.request', return_value=_mock_response([payload, payload])
     ) as mock_get:
         result = client.fetch(
             [(0.0, 0.0), (0.00001, 0.00001), (1.0, 1.0)],  # first two dedupe
@@ -326,8 +327,8 @@ def test_client_batches_and_dedupes_locations():
 def test_client_cache_avoids_second_request():
     client = OpenMeteoClient()
     payload = _hourly_payload(datetime(2026, 12, 6, 0, 0), hours=4)
-    with patch.object(
-        open_meteo.requests, 'get', return_value=_mock_response(payload)
+    with patch(
+        'planner.http_utils.requests.request', return_value=_mock_response(payload)
     ) as mock_get:
         client.fetch([(0.0, 0.0)], datetime(2026, 12, 6, tzinfo=UTC),
                      datetime(2026, 12, 7, tzinfo=UTC))
@@ -340,8 +341,8 @@ def test_client_chunks_large_batches(monkeypatch):
     monkeypatch.setattr(open_meteo, 'MAX_LOCATIONS_PER_REQUEST', 2)
     client = OpenMeteoClient()
     payload = _hourly_payload(datetime(2026, 12, 6, 0, 0), hours=2)
-    with patch.object(
-        open_meteo.requests, 'get', return_value=_mock_response([payload, payload])
+    with patch(
+        'planner.http_utils.requests.request', return_value=_mock_response([payload, payload])
     ) as mock_get:
         client.fetch(
             [(float(i), 0.0) for i in range(3)],
@@ -353,8 +354,8 @@ def test_client_chunks_large_batches(monkeypatch):
 
 def test_client_rate_limit_raises_weather_error():
     client = OpenMeteoClient()
-    with patch.object(
-        open_meteo.requests, 'get', return_value=_mock_response({}, status_code=429)
+    with patch(
+        'planner.http_utils.requests.request', return_value=_mock_response({}, status_code=429)
     ), pytest.raises(WeatherError):
         client.fetch([(0.0, 0.0)], datetime(2026, 12, 6, tzinfo=UTC),
                      datetime(2026, 12, 7, tzinfo=UTC))
@@ -381,8 +382,8 @@ def test_attach_weather_success_and_frames():
     checkpoints = sample_checkpoints(route, 25, DEPARTURE)
     payload = _hourly_payload(datetime(2026, 12, 5, 0, 0), hours=96)
     client = OpenMeteoClient()
-    with patch.object(
-        open_meteo.requests, 'get',
+    with patch(
+        'planner.http_utils.requests.request',
         return_value=_mock_response([payload] * 6),
     ):
         frames, _ref, coverage, warnings = attach_weather(
@@ -418,9 +419,9 @@ def test_plan_returns_checkpoints_with_weather(client):
     route = _straight_route(110.0, duration=7200.0)
     payload = _hourly_payload(datetime(2026, 12, 5, 0, 0), hours=120)
     with (
-        patch('planner.api.views.get_routes', return_value=([route], [])),
-        patch.object(
-            open_meteo.requests, 'get',
+        patch('planner.services.planning.get_routes', return_value=([route], [])),
+        patch(
+            'planner.http_utils.requests.request',
             return_value=_mock_response([payload] * 6),
         ),
     ):
@@ -435,33 +436,45 @@ def test_plan_returns_checkpoints_with_weather(client):
     assert checkpoints[0]['weather']['wind_mph'] == pytest.approx(10.0)
     assert checkpoints[0]['weather_unknown'] is False
     assert checkpoints[0]['eta_local'].endswith('-06:00')
-    assert body['routes'][0]['risk_miles'] is None  # Phase 5, not faked
+    # Phase 5/6: 10 mph wind, no rain/snow -> Low risk, full coverage,
+    # eligible, and recommended (only route).
+    assert checkpoints[0]['risk']['level'] == 'low'
+    assert checkpoints[0]['risk']['score'] == 0
+    assert checkpoints[0]['risk']['reasons']
+    assert body['routes'][0]['risk_miles']['low'] == pytest.approx(110.0)
+    assert body['routes'][0]['average_risk'] == pytest.approx(0.0)
+    assert body['routes'][0]['eligible'] is True
+    assert body['recommended_route_id'] == 'route-1'
+    assert 'route-1' in body['recommendation_reason']
     assert body['routes'][0]['weather_coverage']['ratio'] == 1.0
     assert len(body['forecast_frames']) == 49
+    assert body['forecast_frames'][0]['points'][0]['risk']['level'] == 'low'
     assert body['data_sources']['weather'] == 'open-meteo'
-    assert any('Phases 5-6' in w for w in body['warnings'])
+    assert not any('Phases 5-6' in w for w in body['warnings'])
 
 
 def test_plan_weather_failure_still_200_with_unknown(client):
     open_meteo.default_client.clear_cache()  # isolate from earlier API test
     route = _straight_route(110.0)
-    with (
-        patch('planner.api.views.get_routes', return_value=([route], [])),
-        patch.object(
-            open_meteo.requests, 'get', side_effect=Exception('network down')
-        ) as mock_get,
-    ):
-        # requests.get raising a non-RequestException propagates in the
-        # client; use a RequestException to exercise the handled path.
-        import requests as requests_lib
+    import requests as requests_lib
 
-        mock_get.side_effect = requests_lib.ConnectionError('down')
+    with (
+        patch('planner.services.planning.get_routes', return_value=([route], [])),
+        patch(
+            'planner.http_utils.requests.request',
+            side_effect=requests_lib.ConnectionError('down'),
+        ),
+    ):
         response = client.post('/api/v1/plan/', VALID_PAYLOAD, format='json')
     assert response.status_code == 200
     body = response.json()
     assert body['weather_coverage']['known'] == 0
     assert body['routes'][0]['checkpoints'][0]['weather'] is None
     assert body['routes'][0]['checkpoints'][0]['weather_unknown'] is True
+    # Phase 5/6: Unknown weather -> Unknown risk, ineligible, no recommendation.
+    assert body['routes'][0]['checkpoints'][0]['risk']['level'] == 'unknown'
+    assert body['routes'][0]['eligible'] is False
+    assert body['recommended_route_id'] is None
 
 
 def test_plan_rejects_invalid_timezone(client):

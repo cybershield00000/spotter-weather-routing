@@ -16,6 +16,7 @@ import os
 
 import requests
 
+from planner.http_utils import request_with_retries
 from planner.routing.models import Route, dedupe_routes, geojson_to_latlon, meters_to_miles
 
 OSRM_BASE_URL = os.environ.get('OSRM_BASE_URL', 'https://router.project-osrm.org')
@@ -47,9 +48,13 @@ class NoRouteError(ProviderError):
 
 def _get_json(url, params=None, headers=None):
     try:
-        response = requests.get(
-            url, params=params, headers=headers or {}, timeout=REQUEST_TIMEOUT
+        response = request_with_retries(
+            'GET', url, params=params, headers=headers or {}, timeout=REQUEST_TIMEOUT
         )
+    except requests.Timeout as exc:
+        raise ProviderError(
+            'Routing provider timed out.', code='provider_timeout'
+        ) from exc
     except requests.RequestException as exc:
         raise ProviderError(f'Routing provider unreachable: {exc}') from exc
     if response.status_code == 429:
@@ -64,9 +69,13 @@ def _get_json(url, params=None, headers=None):
 
 def _post_json(url, payload, headers=None):
     try:
-        response = requests.post(
-            url, json=payload, headers=headers or {}, timeout=REQUEST_TIMEOUT
+        response = request_with_retries(
+            'POST', url, json=payload, headers=headers or {}, timeout=REQUEST_TIMEOUT
         )
+    except requests.Timeout as exc:
+        raise ProviderError(
+            'Routing provider timed out.', code='provider_timeout'
+        ) from exc
     except requests.RequestException as exc:
         raise ProviderError(f'Routing provider unreachable: {exc}') from exc
     if response.status_code == 429:

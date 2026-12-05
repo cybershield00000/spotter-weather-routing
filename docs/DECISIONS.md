@@ -134,3 +134,34 @@ Each decision: problem, options, chosen approach, reason.
   0, 25, 50, 75, 100, 110). ETAs reuse the task-030 timing model
   (provider per-point times when present, else proportional to
   distance, flagged `timing_is_estimate`).
+
+## D11. Average risk with Unknown miles (Phase 5, task 050)
+- Problem: distance-weighted average risk when some segments are Unknown.
+- Decision: `average_risk` = Σ(segment_miles × score) / known_miles,
+  i.e. averaged over known miles only, always shipped with
+  `average_risk_known_miles` and `average_risk_coverage_ratio`.
+  It is null when no miles are known. A partial average is never
+  presented as a full-route average; routes with any Unknown miles
+  are ineligible anyway (D4), so ranking never compares a partial
+  average against a complete one.
+- Reason: dividing by total miles would silently treat Unknown as
+  score 0 (Low) — exactly the failure D4 forbids.
+
+## D12. Provider resilience + checkpoint cap (Phase 6, tasks 058-059)
+- Decision: all provider HTTP goes through one retry policy
+  (`planner/http_utils.py`): at most 2 retries, only on transient
+  failures (HTTP 429/500/502/503/504, timeout, connection error),
+  exponential backoff, `Retry-After` respected but capped at 2 s so
+  a broken provider cannot stall a request. Timeouts map to the
+  structured code `provider_timeout`; 401/403 to `auth_failed`;
+  429 to `rate_limited`. Weather failures still degrade to Unknown
+  checkpoints (D4), never to an HTTP error.
+- Checkpoint cap: 500 checkpoints per route
+  (`MAX_CHECKPOINTS_PER_ROUTE`). Exceeding it returns
+  `too_many_checkpoints` (400) asking for a larger interval;
+  checkpoint counts are never silently reduced.
+- Forecast-frame risk: each frame point carries a risk object for
+  the Phase 7 slider/heatmap. It is display-only; recommendation
+  always uses ETA-matched checkpoint risk.
+- Reason: bounded, honest failure behavior without sacrificing
+  calculation correctness for speed.

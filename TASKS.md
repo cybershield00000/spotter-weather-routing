@@ -54,8 +54,34 @@ Live tracker: Muse space "متابعة مشروع Spotter" (100 tasks, 001–100
 - 039 ETA weather matching — Completed (wind interpolated; rain/snow preceding-hour accumulations via first stamp ≥ ETA; departure-change test)
 - 040 Batching/cache/coverage — Completed (4-dp dedupe, ≤100-location chunks, 15-min cache, ETA+48 h range, Unknown never 0, coverage reported; wired into `POST /api/v1/plan/` with 49 forecast frames)
 
-## Phases 5–10
-Steps 041–100 tracked live in the Muse space; this file is updated at
+## Phase 5 — Risk engine (1h30 budget)
+- 041 Risk levels enum — Completed (`RiskLevel` IntEnum LOW=0…NO_TRAVEL=4 in `planner/risk/engine.py`; Unknown = None, never Low)
+- 042 Wind bands — Completed (D1 bands, no rounding before classification; boundary tests 24.99/25/34.99/35/44.99/45/54.99/55)
+- 043 Rain bands — Completed (0.10/0.25/0.50 boundaries, Severe inclusive ≤1.00; tests 0.09/0.10/0.25/0.50/1.00/1.01)
+- 044 Snow bands — Completed (0.5/1.0/2.0 boundaries, Severe inclusive ≤3.0; tests 0.49/0.50/1.00/2.00/3.00/3.01)
+- 045 Load rules — Completed (literal strict >; tests 30000/30001/40000/40001 with relevant winds; ≥55 any load)
+- 046 Combined risk — Completed (max of wind/rain/snow/load; Severe snow + Low wind = Severe tested)
+- 047 Reasons — Completed (level + human-readable reasons + causing values from actually-fired rules; per-factor components)
+- 048 Pure functions — Completed (no network/Django deps; thresholds only in `engine.py`, grep-verified; 81 risk/recommendation tests)
+- 049 Risk miles — Completed (segments between checkpoints, higher endpoint D5; categories sum to route length, tested + live)
+- 050 Average risk — Completed (distance-weighted over known miles + coverage fields, D11; all-Unknown → null)
+
+## Phase 6 — Recommendation + backend integration (1h budget)
+- 051 Lexicographic ranking — Completed (Severe miles → High miles → avg risk → travel time; scenario tests + live LA→SF tie broken by time)
+- 052 No Travel handling — Completed (any No Travel checkpoint → ineligible; all ineligible → null + postpone/replan message, D3)
+- 053 Incomplete data — Completed (any missing weather → ineligible, coverage shown, D4; never auto-safe)
+- 054 Explanation — Completed (generated from actual ranking numbers, verified against summaries in tests + live)
+- 055 Route comparison model — Completed (`RouteSummary` per route: distance/duration/ETA/risk miles/avg/eligible/coverage/reasons for ALL routes, in API response)
+- 056 Planning orchestrator — Completed (`planner/services/planning.py`: Validate → Geocode → Routes → Sample → ETAs → Weather → Risk → Rank → Response; views are a thin HTTP layer)
+- 057 Final response shape — Completed (request_id/origin/destination/departure/load/interval/routes+checkpoints+risk/recommended_route_id/reason/forecast frames incl. per-point risk/warnings/data_sources; docs/API.md updated)
+- 058 Structured errors — Completed (validation_error, no_route_found, place_not_found, provider_timeout, rate_limited, auth_failed, provider_error, too_many_checkpoints, internal_error; no stack traces; incomplete forecast = Unknown + ineligible, not an HTTP error)
+- 059 Performance — Completed (timeouts + ≤2 transient-only retries respecting capped Retry-After in `planner/http_utils.py`; weather cache reuse; 500-checkpoint cap fails loudly, never silently reduced)
+- 060 End-to-end live test — Completed LIVE (Dallas→Houston 1 route + LA→SF 2 routes through full API; coords/ETA/weather/risk/ranking sanity-checked; sanitized evidence in docs/E2E_EVIDENCE.md)
+
+Backend status after Phase 6: 150 pytest tests passing, ruff clean.
+
+## Phases 7–10
+Steps 061–100 tracked live in the Muse space; this file is updated at
 each phase boundary with actual time spent.
 
 ## Time log
@@ -63,3 +89,5 @@ each phase boundary with actual time spent.
 - 2026-12-05: Phase 2 backend/frontend foundation (session 2)
 - 2026-12-05: Phase 3 routing engine & geocoding (session 3)
 - 2026-12-05: Phase 4 checkpoints & weather (session 4)
+- 2026-12-05: Phase 5 risk engine (session 5)
+- 2026-12-05: Phase 6 recommendation + backend integration (session 5)

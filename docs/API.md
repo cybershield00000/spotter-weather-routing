@@ -53,7 +53,7 @@ Example:
 }
 ```
 
-### Response `200` (target shape, implemented in Phases 3–6)
+### Response `200` (final shape, implemented in Phases 3–6)
 
 | Field | Type | Notes |
 |---|---|---|
@@ -89,9 +89,12 @@ Each route object:
 | `limitations` | array of string | Provider limitations |
 | `checkpoints` | array | Checkpoint objects (below) |
 | `weather_coverage` | object | `{known, total, ratio}` for this route |
-| `risk_miles` | object \| null | Miles per level: low/moderate/high/severe/no_travel/unknown (Phase 5) |
-| `average_risk` | number \| null | Distance-weighted average risk score (Phase 5) |
-| `eligible` | boolean \| null | False if any No Travel checkpoint or incomplete data (Phase 5/6) |
+| `risk_miles` | object | Miles per level: low/moderate/high/severe/no_travel/unknown; segment = higher endpoint (D5); sums to `distance_miles` |
+| `average_risk` | number \| null | Distance-weighted average score over KNOWN miles (D11); null when no miles are known |
+| `average_risk_known_miles` | number | Miles the average covers |
+| `average_risk_coverage_ratio` | number \| null | known / total miles; < 1.0 means the average is partial |
+| `eligible` | boolean | True only with no No Travel checkpoint AND complete weather coverage (D3/D4) |
+| `eligibility_reasons` | array of string | Why the route is ineligible (empty when eligible) |
 
 Each checkpoint object:
 
@@ -103,12 +106,21 @@ Each checkpoint object:
 | `eta_local` | string | Same instant in `departure_timezone` |
 | `weather` | object \| null | `{wind_mph, wind_gusts_mph, rain_in_hr, snow_in_hr, weather_code}` matched to the ETA; null = Unknown (never 0) |
 | `weather_unknown` | boolean | True when `weather` is null |
+| `risk` | object | `{level, score, reasons}` — level is `low`/`moderate`/`high`/`severe`/`no_travel`/`unknown`, score 0–4 (null for unknown), reasons cite the values and rules that fired |
 
 Each forecast frame: `{hour_offset (0–48), time (UTC), time_local,
 points: [{route_id, checkpoint_index, distance_miles, lat, lon,
-weather|null}]}` — every checkpoint's weather at that hour, so the
-Phase 7 slider/heatmap needs no further API calls. Recommendation
-(Phase 6) always uses ETA-matched weather, never slider-hour weather.
+weather|null, risk}]}` — every checkpoint's weather and risk at that
+hour, so the Phase 7 slider/heatmap needs no further API calls.
+Frame risk is display data only; the recommendation always uses
+ETA-matched checkpoint risk, never slider-hour risk.
+
+Recommendation (Phase 6): eligible routes are ranked
+lexicographically — fewest Severe miles, then fewest High miles,
+then lowest average risk, then shortest travel time.
+`recommended_route_id` is null (with a postpone/replan
+`recommendation_reason`) when every route is ineligible. The reason
+is generated from the actual per-route numbers, never static text.
 
 Weather matching (Open-Meteo): wind/gusts are instantaneous and
 linearly interpolated between hours; rain/snowfall are preceding-hour
@@ -119,19 +131,31 @@ Risk levels: `low`, `moderate`, `high`, `severe`, `no_travel`, `unknown`.
 
 ### Errors
 
+All errors are structured (`code` + `message`, or `code` + `fields`
+for validation). Stack traces are never returned.
+
 | Status | Code | When |
 |---|---|---|
 | 400 | `validation_error` | Missing/invalid fields (per-field messages) |
+| 400 | `too_many_checkpoints` | Route would exceed the per-route checkpoint cap (500); use a larger interval — checkpoints are never silently reduced |
 | 404 | `no_route_found` / `place_not_found` | Provider returned no route, or a place name matched nothing |
-| 502 | `provider_error` / `rate_limited` / `auth_failed` | Routing/geocoding provider failure |
+| 502 | `provider_timeout` | Routing/geocoding provider timed out (after limited retries) |
+| 502 | `rate_limited` | Provider rate limit (after limited retries respecting `Retry-After`) |
+| 502 | `auth_failed` | Routing provider rejected the API key (401/403) |
+| 502 | `provider_error` | Other routing/geocoding provider failure |
+| 500 | `internal_error` | Unexpected server error (no details leaked) |
 
-Phase 4 status: `POST /api/v1/plan/` geocodes, fetches real routes
-(OSRM demo by default; OpenRouteService `driving-hgv` when
-`ROUTING_API_KEY` is set), dedupes near-identical routes, samples
-checkpoints every 10/25/50 miles along each route with ETAs, and
-attaches ETA-matched Open-Meteo weather plus 49 forecast frames.
-Routes and weather are never fabricated: provider shortfalls and
-missing forecasts surface as warnings and Unknown checkpoints. Risk
-fields and the recommendation are Phases 5–6 and are returned as null
-with an explicit warning until then. Per-point ETAs are estimated
-proportionally to distance (`timing_is_estimate: true`).
+Incomplete forecast is deliberately NOT an HTTP error: the plan
+request succeeds with Unknown checkpoints, coverage reporting, and
+the affected routes marked ineligible (D4).
+
+Phase 6 status: `POST /api/v1/plan/` runs the full pipeline —
+geocode, real routes (OSRM demo by default; OpenRouteService
+`driving-hgv` when `ROUTING_API_KEY` is set), checkpoint sampling
+every 10/25/50 miles with ETAs, ETA-matched Open-Meteo weather plus
+49 forecast frames, pure-function risk scoring (official thresholds
++ load rules), and lexicographic recommendation. Routes and weather
+are never fabricated: provider shortfalls and missing forecasts
+surface as warnings and Unknown checkpoints. Per-point ETAs are
+estimated proportionally to distance (`timing_is_estimate: true`).
+Live end-to-end evidence: docs/E2E_EVIDENCE.md.

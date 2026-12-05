@@ -114,7 +114,22 @@ def attach_weather(routes_checkpoints, departure_at, display_tz, client=None):
 
 
 def checkpoint_to_dict(checkpoint, display_tz):
-    """Serialize one checkpoint for the API response."""
+    """Serialize one checkpoint for the API response.
+
+    ``risk`` is the Phase 5 CheckpointRisk attached by the planning
+    orchestrator; the Unknown fallback only guards direct callers that
+    serialize a checkpoint before risk evaluation.
+    """
+    risk = checkpoint.risk
+    risk_dict = (
+        risk.to_dict()
+        if risk is not None
+        else {
+            'level': 'unknown',
+            'score': None,
+            'reasons': ['Risk has not been evaluated for this checkpoint.'],
+        }
+    )
     return {
         'distance_miles': checkpoint.distance_miles,
         'lat': round(checkpoint.lat, 6),
@@ -123,4 +138,5 @@ def checkpoint_to_dict(checkpoint, display_tz):
         'eta_local': format_in_timezone(checkpoint.eta, display_tz),
         'weather': checkpoint.weather,
         'weather_unknown': checkpoint.weather is None,
+        'risk': risk_dict,
     }

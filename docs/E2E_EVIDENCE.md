@@ -1,0 +1,64 @@
+# End-to-End Evidence — Backend (task 060)
+
+Sanitized summary of live runs of `POST /api/v1/plan/` through the
+Django test client against real providers (Nominatim geocoding,
+OSRM demo routing, Open-Meteo weather). No secrets, no API keys
+(OSRM/Open-Meteo/Nominatim need none). Date: 2026-12-05.
+These were LIVE network calls, not mocks; mocked coverage lives in
+`backend/tests/` (150 tests).
+
+## Run 1 — Dallas, TX → Houston, TX
+
+Request: departure `2026-12-06T08:00:00` in `America/Chicago`,
+load 25,000 lb, sampling every 25 miles.
+
+- HTTP 200. Geocoding resolved Dallas (32.7762719, -96.7968559) and
+  Houston (29.7589382, -95.3676974) — correct cities; ambiguity
+  warnings disclosed (2 candidates each).
+- OSRM returned 1 distinct route (shortfall warned, nothing
+  fabricated): 238.48 miles, 15,202.5 s (4h 13m), arrival
+  2026-12-06T18:13:22Z / 12:13 local. Dallas–Houston is ~240 mi /
+  ~4 h by road — consistent.
+- 11 checkpoints (0, 25, …, 238.48 mi), ETAs monotonic, last ETA =
+  route arrival. Weather coverage 11/11.
+- Spot checks (manual): checkpoint 0 wind 12.05 mph, rain 0, snow 0
+  → Low ✓ (12.05 < 25). Midpoint checkpoint (125 mi) at
+  (31.213452, -95.99692) — on the I-45 corridor between the cities ✓,
+  wind 10.74 mph → Low ✓. Gusts (23–26 mph) correctly ignored for
+  classification.
+- Risk miles: low 238.48, all other categories 0; sum = 238.48 =
+  route distance ✓. Average risk 0.0, coverage ratio 1.0.
+- Recommendation: `route-1` (only route), reason generated from the
+  actual numbers ("0.00 severe miles, 0.00 high miles, average risk
+  0.00, travel time 4h 13m").
+- 49 forecast frames, reference 2026-12-06T14:00:00Z (departure
+  hour, UTC).
+
+## Run 2 — Los Angeles, CA → San Francisco, CA
+
+Request: departure `2026-12-06T08:00:00` in `America/Los_Angeles`,
+load 45,000 lb, sampling every 50 miles.
+
+- HTTP 200. Geocoding: Los Angeles (34.0536923, -118.2427676),
+  San Francisco (37.7879363, -122.4075201) ✓.
+- OSRM returned 2 distinct routes (shortfall from 3 warned):
+  route-1 380.57 mi / 7h 06m, route-2 392.79 mi / 7h 21m. Both
+  plausible for LA–SF (~380–400 mi, ~7 h) ✓.
+- 9 checkpoints per route @ 50 mi; coverage 18/18. All checkpoints
+  Low (e.g. wind 7.15 mph < 25 → Low ✓; load rules correctly not
+  triggered below 35 mph wind).
+- Risk miles sum to each route's distance (380.57 / 392.79) ✓.
+- Ranking: severe miles tie (0), high miles tie (0), average risk
+  tie (0.0) → shortest travel time wins → `route-1` ✓
+  (lexicographic step 4 exercised on live data).
+
+## Honest limits observed
+
+- OSRM demo alternatives are best-effort (1–2 routes here); 3
+  reliable alternatives need the OpenRouteService key (task 022,
+  pending user). Shortfalls are always warned, never fabricated.
+- Per-point ETAs are proportional estimates
+  (`timing_is_estimate: true`), disclosed in every response.
+- Weather/risk values reflect the live forecast at run time and
+  will differ on later runs; the checks above verify internal
+  consistency (thresholds, sums, ranking), not forecast accuracy.

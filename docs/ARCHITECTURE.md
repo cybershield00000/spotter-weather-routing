@@ -34,10 +34,13 @@ React Map & Dashboard    (routes, checkpoints, heatmap, 0–48h slider)
 - `planner/weather/` — weather-provider client (Open-Meteo), unit
   conversion to imperial, ETA-matched forecast lookup (Phase 4).
 - `planner/risk/` — pure risk functions: thresholds, load rules,
-  segment miles, distance-weighted average risk (Phase 5).
+  segment miles, distance-weighted average risk (Phase 5), plus the
+  lexicographic recommendation engine (Phase 6).
   **All risk logic lives here, in the backend only.**
 - `planner/services/` — orchestration: validate → geocode → routes →
   checkpoints → ETAs → weather → risk → ranking → response (Phase 6).
+- `planner/http_utils.py` — shared provider HTTP policy: timeouts,
+  limited transient-only retries, capped `Retry-After` (task 059).
 - `tests/` — pytest suite (API, risk boundaries, ranking scenarios).
 
 ### Frontend (`frontend/`, React + TypeScript + Vite)

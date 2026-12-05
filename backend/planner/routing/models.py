@@ -127,12 +127,15 @@ def dedupe_routes(routes):
     return unique
 
 
-def route_to_dict(route, departure_at, checkpoints=None, display_tz=None):
+def route_to_dict(route, departure_at, checkpoints=None, display_tz=None, summary=None):
     """Serialize a Route for the API response.
 
-    ``checkpoints`` is a pre-serialized list (Phase 4 weather service);
-    risk fields stay null until Phase 5. ``eta`` is UTC ISO 8601;
-    ``eta_local`` renders the same instant in the display timezone.
+    ``checkpoints`` is a pre-serialized list (weather service) and
+    ``summary`` is the Phase 5/6 RouteSummary carrying risk miles,
+    average risk, and eligibility; without a summary the risk fields
+    stay null (direct/legacy callers only — the planning orchestrator
+    always passes one). ``eta`` is UTC ISO 8601; ``eta_local`` renders
+    the same instant in the display timezone.
     """
     arrival = route.arrival_at(departure_at) if departure_at else None
     return {
@@ -148,9 +151,18 @@ def route_to_dict(route, departure_at, checkpoints=None, display_tz=None):
         'timing_is_estimate': route.timing_is_estimate,
         'limitations': route.limitations,
         'checkpoints': checkpoints if checkpoints is not None else [],
-        'risk_miles': None,  # Phase 5
-        'average_risk': None,  # Phase 5
-        'eligible': None,  # Phase 5/6
+        'risk_miles': summary.risk_miles if summary is not None else None,
+        'average_risk': summary.average_risk if summary is not None else None,
+        'average_risk_known_miles': (
+            summary.average_known_miles if summary is not None else None
+        ),
+        'average_risk_coverage_ratio': (
+            summary.average_coverage_ratio if summary is not None else None
+        ),
+        'eligible': summary.eligible if summary is not None else None,
+        'eligibility_reasons': (
+            list(summary.eligibility_reasons) if summary is not None else []
+        ),
     }
 
 
