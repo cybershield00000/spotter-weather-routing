@@ -118,9 +118,13 @@ class Route:
 # twice when vertex density differed and dropped genuinely
 # different corridors that happened to share those three picks.
 # Routes are now compared by resampling each polyline at a
-# consistent distance interval and requiring every corresponding
-# resampled point to lie within the tolerance of the other route's
-# point at the same distance along the route.
+# consistent distance interval and requiring every resampled point
+# of each route to lie within the tolerance of the other route's
+# polyline (R1: a symmetric, complete comparison — the earlier
+# zip(strict=False) pairing silently discarded the longer route's
+# tail, so a late detour beyond the shorter route's sample count
+# was never compared and a genuinely different alternative was
+# dropped as a "duplicate").
 RESAMPLE_INTERVAL_MILES = 1.0
 # Two resampled points farther apart than this are different roads.
 DEDUPE_TOLERANCE_MILES = 0.5
@@ -172,16 +176,85 @@ def resample_geometry(points, interval_miles=RESAMPLE_INTERVAL_MILES):
     return resampled
 
 
-def routes_are_duplicates(first, second):
-    """True when two routes trace the same corridor (F06).
+def _project_miles(points, reference_lat):
+    """Local tangent-plane coordinates in miles for point/segment math.
 
-    Both geometries are resampled at ``RESAMPLE_INTERVAL_MILES``;
-    the routes are duplicates only when their provider distances
-    agree within tolerance AND every corresponding resampled point
-    (same distance along the route) is within
-    ``DEDUPE_TOLERANCE_MILES``. Routes that share terminals but
-    take different corridors fail the point comparison and are
-    preserved.
+    Distances in this projection agree with haversine to well under
+    the dedupe tolerance for route-scale geometry; it exists so
+    point-to-segment distance is plain Euclidean geometry.
+    """
+    cos_lat = math.cos(math.radians(reference_lat))
+    return [
+        (
+            math.radians(lon) * EARTH_RADIUS_MILES * cos_lat,
+            math.radians(lat) * EARTH_RADIUS_MILES,
+        )
+        for lat, lon in points
+    ]
+
+
+def _point_segment_distance_miles(px, py, ax, ay, bx, by):
+    dx, dy = bx - ax, by - ay
+    length_sq = dx * dx + dy * dy
+    if length_sq <= 0:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length_sq))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def _polyline_within_tolerance(points, polyline, tolerance_miles):
+    """True when every point is within tolerance of the polyline.
+
+    Segments are indexed in a uniform grid (cell = tolerance) keyed
+    by their tolerance-expanded bounding boxes, so each point only
+    measures distance to nearby segments. A point whose cell holds
+    no segment is necessarily farther than the tolerance from every
+    segment. This keeps the complete comparison fast on long routes
+    without discarding any part of either geometry.
+    """
+    if not points or not polyline:
+        return False
+    if len(polyline) == 1:
+        px, py = polyline[0]
+        return all(
+            math.hypot(x - px, y - py) <= tolerance_miles for x, y in points
+        )
+    cell = float(tolerance_miles)
+    grid = {}
+    segments = list(zip(polyline, polyline[1:], strict=False))
+    for index, ((ax, ay), (bx, by)) in enumerate(segments):
+        min_x = math.floor((min(ax, bx) - cell) / cell)
+        max_x = math.floor((max(ax, bx) + cell) / cell)
+        min_y = math.floor((min(ay, by) - cell) / cell)
+        max_y = math.floor((max(ay, by) + cell) / cell)
+        for cell_x in range(min_x, max_x + 1):
+            for cell_y in range(min_y, max_y + 1):
+                grid.setdefault((cell_x, cell_y), []).append(index)
+    for px, py in points:
+        candidates = grid.get((math.floor(px / cell), math.floor(py / cell)))
+        if not candidates:
+            return False
+        nearest = min(
+            _point_segment_distance_miles(px, py, *segments[i][0], *segments[i][1])
+            for i in candidates
+        )
+        if nearest > tolerance_miles:
+            return False
+    return True
+
+
+def routes_are_duplicates(first, second):
+    """True when two routes trace the same corridor (F06, R1).
+
+    Both geometries are resampled at ``RESAMPLE_INTERVAL_MILES``.
+    The routes are duplicates only when their provider distances
+    agree within tolerance, their terminals agree, AND every
+    resampled point of each route lies within
+    ``DEDUPE_TOLERANCE_MILES`` of the other route's polyline —
+    checked in both directions, so no part of either geometry
+    (including a longer route's tail) is ever skipped. Routes that
+    share terminals but take different corridors fail the
+    comparison and are preserved.
     """
     if not first.geometry or not second.geometry:
         return False
@@ -202,10 +275,16 @@ def routes_are_duplicates(first, second):
     ):
         if haversine_miles(point_a[0], point_a[1], point_b[0], point_b[1]) > DEDUPE_TOLERANCE_MILES:
             return False
-    for point_a, point_b in zip(resampled_first, resampled_second, strict=False):
-        if haversine_miles(point_a[0], point_a[1], point_b[0], point_b[1]) > DEDUPE_TOLERANCE_MILES:
-            return False
-    return True
+    reference_lat = (
+        sum(p[0] for p in resampled_first) + sum(p[0] for p in resampled_second)
+    ) / (len(resampled_first) + len(resampled_second))
+    projected_first = _project_miles(resampled_first, reference_lat)
+    projected_second = _project_miles(resampled_second, reference_lat)
+    return _polyline_within_tolerance(
+        projected_first, projected_second, DEDUPE_TOLERANCE_MILES
+    ) and _polyline_within_tolerance(
+        projected_second, projected_first, DEDUPE_TOLERANCE_MILES
+    )
 
 
 def dedupe_routes(routes):
