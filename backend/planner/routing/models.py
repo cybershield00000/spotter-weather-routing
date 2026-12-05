@@ -127,18 +127,27 @@ def dedupe_routes(routes):
     return unique
 
 
-def route_to_dict(route, departure_at):
-    """Serialize a Route for the API response (weather/risk pending)."""
+def route_to_dict(route, departure_at, checkpoints=None, display_tz=None):
+    """Serialize a Route for the API response.
+
+    ``checkpoints`` is a pre-serialized list (Phase 4 weather service);
+    risk fields stay null until Phase 5. ``eta`` is UTC ISO 8601;
+    ``eta_local`` renders the same instant in the display timezone.
+    """
+    arrival = route.arrival_at(departure_at) if departure_at else None
     return {
         'id': route.id,
         'geometry': [[lat, lon] for lat, lon in route.geometry],
         'distance_miles': round(route.distance_miles, 2),
         'duration_seconds': round(route.duration_seconds, 1),
-        'eta': route.arrival_at(departure_at).isoformat() if departure_at else None,
+        'eta': arrival.isoformat() if arrival else None,
+        'eta_local': (
+            arrival.astimezone(display_tz).isoformat() if arrival and display_tz else None
+        ),
         'provider': route.provider,
         'timing_is_estimate': route.timing_is_estimate,
         'limitations': route.limitations,
-        'checkpoints': [],  # Phase 4
+        'checkpoints': checkpoints if checkpoints is not None else [],
         'risk_miles': None,  # Phase 5
         'average_risk': None,  # Phase 5
         'eligible': None,  # Phase 5/6

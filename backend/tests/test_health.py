@@ -52,7 +52,14 @@ def test_plan_valid_payload_no_longer_returns_501(client):
             ],
         }
     )
-    with patch('planner.api.views.get_routes', return_value=(routes, [])):
+    def _no_weather(routes_checkpoints, departure_at, display_tz, client=None):
+        total = sum(len(cps) for _r, cps in routes_checkpoints)
+        return [], departure_at.isoformat(), {'known': 0, 'total': total, 'ratio': 0.0}, []
+
+    with (
+        patch('planner.api.views.get_routes', return_value=(routes, [])),
+        patch('planner.api.views.attach_weather', side_effect=_no_weather),
+    ):
         response = client.post('/api/v1/plan/', payload, format='json')
     assert response.status_code == 200
     assert len(response.json()['routes']) == 1

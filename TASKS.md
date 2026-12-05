@@ -42,11 +42,24 @@ Live tracker: Muse space "متابعة مشروع Spotter" (100 tasks, 001–100
 - 029 Cumulative distance — Completed (haversine, monotonic 0→total; provider total stays authoritative; tests)
 - 030 Timing along route — Completed (proportional-to-distance ETA estimate, flagged `timing_is_estimate`; provider times used when present; tests)
 
-## Phases 4–10
-Steps 031–100 tracked live in the Muse space; this file is updated at
+## Phase 4 — Checkpoints & weather (2h30 budget)
+- 031 Checkpoint sampling engine — Completed (`planner/weather/checkpoints.py`; 10/25/50 mi along cumulative route distance)
+- 032 Origin/destination handling — Completed (always included, no duplicate destination; 110 mi @ 25 mi → 0,25,50,75,100,110 tested)
+- 033 Checkpoint coordinates — Completed (interpolation inside containing geometry segment; on-geometry tests)
+- 034 ETA per checkpoint — Completed (task-030 timing model; monotonic, ends at arrival; tested)
+- 035 Timezones — Completed (`planner/weather/times.py`; UTC internal, IANA `departure_timezone` for naive input + `*_local` display; DST/midnight/no-shift tests)
+- 036 Open-Meteo integration — Completed (`planner/weather/open_meteo.py`; no key; terms check in DECISIONS D8; mocked tests + live check 2026-12-05)
+- 037 Weather variables — Completed (wind_speed_10m drives rules; gusts display-only; rain/showers/snowfall/weather_code)
+- 038 Unit conversion — Completed (driven by `hourly_units`; km/h→mph, mm→in ÷25.4, cm→in ÷2.54; rain+showers documented, no double count; conversion tests)
+- 039 ETA weather matching — Completed (wind interpolated; rain/snow preceding-hour accumulations via first stamp ≥ ETA; departure-change test)
+- 040 Batching/cache/coverage — Completed (4-dp dedupe, ≤100-location chunks, 15-min cache, ETA+48 h range, Unknown never 0, coverage reported; wired into `POST /api/v1/plan/` with 49 forecast frames)
+
+## Phases 5–10
+Steps 041–100 tracked live in the Muse space; this file is updated at
 each phase boundary with actual time spent.
 
 ## Time log
 - 2026-12-05: Phase 1 docs & environment check (session 1)
 - 2026-12-05: Phase 2 backend/frontend foundation (session 2)
 - 2026-12-05: Phase 3 routing engine & geocoding (session 3)
+- 2026-12-05: Phase 4 checkpoints & weather (session 4)

@@ -1,9 +1,11 @@
 """API views for the planner app.
 
-Phase 3 scope: health check, geocoding candidates, and real route
-generation (3 routes via OSRM/OpenRouteService). Weather sampling,
-risk scoring, and recommendation land in Phases 4-6; until then those
-fields are returned as null with an explicit warning — never faked.
+Phase 4 scope: health check, geocoding candidates, real route
+generation (OSRM/OpenRouteService), checkpoint sampling every
+10/25/50 miles with ETAs, and ETA-matched Open-Meteo weather per
+checkpoint plus 0-48 h forecast frames. Risk scoring and
+recommendation land in Phases 5-6; until then those fields are
+returned as null with an explicit warning — never faked.
 """
 
 import uuid
@@ -15,6 +17,14 @@ from rest_framework.response import Response
 from planner.routing.geocoding import GeocodingError, geocode, resolve_place
 from planner.routing.models import parse_departure, route_to_dict
 from planner.routing.providers import NoRouteError, ProviderError, get_routes
+from planner.weather.checkpoints import sample_checkpoints
+from planner.weather.service import attach_weather, checkpoint_to_dict
+from planner.weather.times import (
+    TimezoneError,
+    format_in_timezone,
+    parse_departure_with_timezone,
+    resolve_timezone,
+)
 
 ALLOWED_SAMPLING_INTERVALS = (10, 25, 50)
 
@@ -86,6 +96,16 @@ def _validate_plan_payload(data):
         except (TypeError, ValueError):
             errors['departure_at'] = 'Must be an ISO 8601 date/time.'
 
+    tz_name = data.get('departure_timezone')
+    if tz_name is not None:
+        if not isinstance(tz_name, str) or not tz_name.strip():
+            errors['departure_timezone'] = 'Must be an IANA timezone name.'
+        else:
+            try:
+                resolve_timezone(tz_name)
+            except TimezoneError:
+                errors['departure_timezone'] = 'Must be an IANA timezone name.'
+
     load_lb = data.get('load_lb')
     if load_lb is None:
         errors['load_lb'] = 'This field is required.'
@@ -103,10 +123,12 @@ def _validate_plan_payload(data):
 
 @api_view(['POST'])
 def plan(request):
-    """POST /api/v1/plan/ — geocode, fetch real routes, return them.
+    """POST /api/v1/plan/ — routes + checkpoints + ETA-matched weather.
 
-    Weather/risk/recommendation are Phase 4-6 and returned as null
-    with a warning until implemented.
+    Risk/recommendation are Phase 5-6 and returned as null with a
+    warning until implemented. Departures are computed in UTC; the
+    optional ``departure_timezone`` (IANA name) interprets a naive
+    ``departure_at`` and drives the ``*_local`` display fields.
     """
     errors = _validate_plan_payload(request.data)
     if errors:
@@ -116,7 +138,9 @@ def plan(request):
         )
 
     data = request.data
-    departure_at = parse_departure(data['departure_at'])
+    departure_at, display_tz, tz_name = parse_departure_with_timezone(
+        data['departure_at'], data.get('departure_timezone')
+    )
     interval = data.get('sampling_interval_miles', 25)
 
     try:
@@ -149,10 +173,33 @@ def plan(request):
             status=status.HTTP_502_BAD_GATEWAY,
         )
 
-    warnings = origin_warnings + dest_warnings + route_warnings
+    routes_checkpoints = [
+        (route, sample_checkpoints(route, interval, departure_at)) for route in routes
+    ]
+    forecast_frames, forecast_reference_time, coverage, weather_warnings = (
+        attach_weather(routes_checkpoints, departure_at, display_tz)
+    )
+
+    route_dicts = []
+    for route, checkpoints in routes_checkpoints:
+        route_dict = route_to_dict(
+            route,
+            departure_at,
+            checkpoints=[checkpoint_to_dict(cp, display_tz) for cp in checkpoints],
+            display_tz=display_tz,
+        )
+        known = sum(1 for cp in checkpoints if cp.weather is not None)
+        route_dict['weather_coverage'] = {
+            'known': known,
+            'total': len(checkpoints),
+            'ratio': round(known / len(checkpoints), 4) if checkpoints else None,
+        }
+        route_dicts.append(route_dict)
+
+    warnings = origin_warnings + dest_warnings + route_warnings + weather_warnings
     warnings.append(
-        'Weather sampling, risk scoring, and recommendation are not '
-        'implemented yet (Phases 4-6); risk fields are null.'
+        'Risk scoring and recommendation are not implemented yet '
+        '(Phases 5-6); risk fields are null.'
     )
     if any(route.timing_is_estimate for route in routes):
         warnings.append(
@@ -166,20 +213,23 @@ def plan(request):
             'origin': origin,
             'destination': destination,
             'departure_at': departure_at.isoformat(),
+            'departure_at_local': format_in_timezone(departure_at, display_tz),
+            'departure_timezone': tz_name,
             'load_lb': data['load_lb'],
             'sampling_interval_miles': interval,
-            'routes': [route_to_dict(route, departure_at) for route in routes],
+            'routes': route_dicts,
             'recommended_route_id': None,
             'recommendation_reason': (
-                'Recommendation pending weather/risk analysis (Phases 4-6).'
+                'Recommendation pending risk analysis (Phases 5-6).'
             ),
-            'forecast_reference_time': None,
-            'forecast_frames': [],
+            'forecast_reference_time': forecast_reference_time,
+            'forecast_frames': forecast_frames,
+            'weather_coverage': coverage,
             'warnings': warnings,
             'data_sources': {
                 'routing': routes[0].provider if routes else None,
                 'geocoding': 'nominatim',
-                'weather': None,
+                'weather': 'open-meteo',
             },
         }
     )

@@ -238,6 +238,12 @@ def _fake_routes():
     return providers.OSRMProvider.parse_response(OSRM_RESPONSE)
 
 
+def _no_weather(routes_checkpoints, departure_at, display_tz, client=None):
+    """Phase 4 weather stub for routing tests: all Unknown, no HTTP."""
+    total = sum(len(cps) for _r, cps in routes_checkpoints)
+    return [], departure_at.isoformat(), {'known': 0, 'total': total, 'ratio': 0.0}, []
+
+
 def test_plan_returns_real_routes(client):
     with (
         patch('planner.api.views.resolve_place', side_effect=[
@@ -245,23 +251,28 @@ def test_plan_returns_real_routes(client):
             ({'name': 'Houston, TX', 'lat': 29.7604, 'lon': -95.3698}, []),
         ]),
         patch('planner.api.views.get_routes', return_value=(_fake_routes(), [])),
+        patch('planner.api.views.attach_weather', side_effect=_no_weather),
     ):
         response = client.post('/api/v1/plan/', VALID_PAYLOAD, format='json')
     assert response.status_code == 200
     body = response.json()
     assert len(body['routes']) == 2
     assert body['routes'][0]['geometry'][0] == [32.7767, -96.7970]
+    assert body['routes'][0]['checkpoints']  # Phase 4 sampling wired in
     assert body['routes'][0]['risk_miles'] is None  # Phase 5, not faked
     assert body['recommended_route_id'] is None
     assert body['data_sources']['routing'] == 'osrm'
-    assert any('Phases 4-6' in w for w in body['warnings'])
+    assert any('Phases 5-6' in w for w in body['warnings'])
 
 
 def test_plan_accepts_coordinate_objects(client):
     payload = dict(VALID_PAYLOAD)
     payload['origin'] = {'lat': 32.7767, 'lon': -96.7970}
     payload['destination'] = {'lat': 29.7604, 'lon': -95.3698}
-    with patch('planner.api.views.get_routes', return_value=(_fake_routes(), [])):
+    with (
+        patch('planner.api.views.get_routes', return_value=(_fake_routes(), [])),
+        patch('planner.api.views.attach_weather', side_effect=_no_weather),
+    ):
         response = client.post('/api/v1/plan/', payload, format='json')
     assert response.status_code == 200
 

@@ -77,7 +77,10 @@ cd frontend && npm run lint && npm run build
   OpenRouteService `driving-hgv` becomes primary when `ROUTING_API_KEY`
   is set (see below). Decision and limitations: `docs/DECISIONS.md` D7.
 - Geocoding: Nominatim / OpenStreetMap (free, no key)
-- Weather: Open-Meteo (free, no key) — Phase 4
+- Weather: Open-Meteo (free for non-commercial use, no key; batched,
+  deduplicated, 15-min cached requests; ETA-matched per checkpoint,
+  missing forecasts shown as Unknown — never faked). See
+  `docs/DECISIONS.md` D8.
 
 ### Optional: enable OpenRouteService (task 022 — owner action)
 

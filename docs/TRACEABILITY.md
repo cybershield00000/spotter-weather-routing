@@ -4,7 +4,7 @@
 |---|---|---|---|---|
 | R1 | Inputs: origin, destination, departure date/time, load weight | Django validation in `planner/api/views.py` (React form Phase 7) | `tests/test_routing.py` validation cases | Backend done (Phase 3) |
 | R2 | Generate 3 route options via routing API | `planner/routing/providers.py` (OSRM default, ORS when key set), normalized `Route` model | Mocked provider tests + live OSRM check 2026-12-05 (Dallas→Houston 1 route, LA→SF 2 routes; shortfall warned, never fabricated) | Done (Phase 3); 3 distinct routes depend on provider (ORS key pending, task 022) |
-| R3 | Weather sampling every 10/25/50 miles by ETA | Checkpoint sampling engine + ETA model | Sampling/ETA unit tests | Pending |
+| R3 | Weather sampling every 10/25/50 miles by ETA | `planner/weather/checkpoints.py` (sampling/interpolation/ETA), `planner/weather/open_meteo.py` (client/conversion/matching), `planner/weather/service.py` (batching/frames/coverage), wired into `POST /api/v1/plan/` | `tests/test_weather.py` (mocked Open-Meteo fixtures) + live Open-Meteo check 2026-12-05 (Dallas +6 h: wind 6.03 mph, gusts 12.55 mph; first attempt hit a transient 429) | Done (Phase 4) |
 | R4 | Risk from wind/rain/snow thresholds | Pure risk engine (central thresholds) | Boundary tests (075) | Pending |
 | R5 | Load rules (>30k, >40k, ≥55 any load) | Risk engine load rules | Boundary tests 30000/30001/40000/40001 | Pending |
 | R6 | Recommend best route (Severe miles → High miles → avg risk → time) | Recommendation engine, lexicographic ranking | Ranking scenario tests (077) | Pending |
