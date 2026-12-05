@@ -5,8 +5,13 @@ the re-audited revision and passes after the fix. All provider HTTP
 is mocked or served by a local loopback server; no live quota used.
 """
 
+import json
+from unittest.mock import Mock, patch
+
 import pytest
 
+from planner import http_utils
+from planner.routing import geocoding
 from planner.routing.models import (
     DEDUPE_TOLERANCE_MILES,
     Route,
@@ -121,3 +126,103 @@ def test_r1_different_terminals_never_duplicates():
     a = _route('a', [(0.0, 0.0), (0.0, 1.0)])
     b = _route('b', [(0.0, 0.0), (0.0, 1.05)])  # end ~3.5 mi farther
     assert not routes_are_duplicates(a, b)
+
+
+# --- R3: rate control on every geocoder attempt (F07) ---
+
+NOMINATIM_RESPONSE = [
+    {
+        'display_name': 'Dallas, Texas, United States',
+        'lat': '32.7767',
+        'lon': '-96.7970',
+        'address': {'city': 'Dallas', 'state': 'Texas', 'country': 'United States'},
+    }
+]
+
+
+def _streaming_response(payload, status_code=200, headers=None):
+    """Mock response that also survives the R2 streaming reader."""
+    body = json.dumps(payload).encode('utf-8')
+    response = Mock()
+    response.status_code = status_code
+    response.headers = headers or {}
+    response.json.return_value = payload
+    response.content = body
+    response.iter_content = lambda chunk_size=8192: iter([body])
+    response.close = Mock()
+    return response
+
+
+class _FakeTime:
+    def __init__(self, start=1000.0):
+        self.now = start
+        self.sleeps = []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(float(seconds))
+        self.now += float(seconds)
+
+
+def _run_geocode_with_transport(fake_time, responses, queries):
+    starts = []
+    queue = list(responses)
+
+    def fake_request(method, url, **kwargs):
+        starts.append(fake_time.monotonic())
+        return queue.pop(0) if len(queue) > 1 else queue[0]
+
+    results = []
+    with (
+        patch.object(geocoding, 'time', fake_time),
+        patch.object(http_utils, 'time', fake_time),
+        patch('planner.http_utils.requests.request', side_effect=fake_request),
+    ):
+        for query in queries:
+            results.append(geocoding.geocode(query))
+    return results, starts
+
+
+def test_r3_retry_after_503_is_rate_limited(monkeypatch):
+    # Audit counterexample: first attempt 503 at t=0, internal retry
+    # started at t=0.5 (backoff only), next search at t=1.0 — two
+    # upstream attempts 0.5 s apart under a 1 s limit.
+    monkeypatch.setattr(geocoding, 'MIN_UPSTREAM_INTERVAL_SECONDS', 1.0)
+    fake_time = _FakeTime()
+    responses = [
+        _streaming_response({}, status_code=503),
+        _streaming_response(NOMINATIM_RESPONSE),
+        _streaming_response(NOMINATIM_RESPONSE),
+    ]
+    _results, starts = _run_geocode_with_transport(
+        fake_time, responses, ['Dallas', 'Houston']
+    )
+    assert len(starts) == 3
+    gaps = [b - a for a, b in zip(starts, starts[1:], strict=False)]
+    assert all(gap >= 1.0 for gap in gaps), f'attempt starts: {starts}'
+
+
+def test_r3_retry_after_429_respects_provider_delay_and_interval(monkeypatch):
+    monkeypatch.setattr(geocoding, 'MIN_UPSTREAM_INTERVAL_SECONDS', 1.0)
+    fake_time = _FakeTime()
+    responses = [
+        _streaming_response({}, status_code=429, headers={'Retry-After': '3'}),
+        _streaming_response(NOMINATIM_RESPONSE),
+    ]
+    results, starts = _run_geocode_with_transport(fake_time, responses, ['Dallas'])
+    assert results[0][0]['city'] == 'Dallas'
+    assert len(starts) == 2
+    # Retry-After (3 s) dominates the 1 s interval; never earlier.
+    assert starts[1] - starts[0] >= 3.0
+
+
+def test_r3_cached_repeat_makes_no_upstream_attempt(monkeypatch):
+    monkeypatch.setattr(geocoding, 'MIN_UPSTREAM_INTERVAL_SECONDS', 1.0)
+    fake_time = _FakeTime()
+    results, starts = _run_geocode_with_transport(
+        fake_time, [_streaming_response(NOMINATIM_RESPONSE)], ['Dallas', 'dallas']
+    )
+    assert len(starts) == 1
+    assert results[0] == results[1]

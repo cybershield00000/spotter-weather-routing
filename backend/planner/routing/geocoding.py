@@ -7,9 +7,10 @@ public endpoint and limits aggregate application traffic to
 and this module adds:
 
 - a result cache (same query served without an upstream call), and
-- application-level rate control: upstream calls are serialized
-  with a lock and spaced at least ``MIN_UPSTREAM_INTERVAL_SECONDS``
-  apart.
+- application-level rate control: every upstream attempt —
+  including internal retries after 503/429 (R3) — passes a gate
+  that serializes attempt starts with a lock and spaces them at
+  least ``MIN_UPSTREAM_INTERVAL_SECONDS`` apart.
 
 Serverless caveat (honest limit): both the cache and the rate
 control are per-process. On Vercel each function instance has its
@@ -79,11 +80,17 @@ def _candidate(raw):
     }
 
 
-def _wait_for_rate_slot(deadline=None):
-    """Serialize upstream calls, spaced >= the minimum interval.
+def _rate_gate(deadline=None):
+    """Wait for the next permitted upstream attempt slot (R3).
 
-    Raises a retryable GeocodingError instead of sleeping past the
-    request deadline (F08).
+    Passed to ``request_with_retries`` as ``attempt_gate`` so the
+    minimum interval applies to EVERY actual HTTP attempt —
+    including internal retries after 503/429, which previously
+    bypassed the limiter because it wrapped the whole retry helper
+    (attempts could start 0.5 s apart under a 1 s limit). Raises a
+    retryable ``DeadlineExceededError`` instead of sleeping past
+    the request deadline (F08); ``geocode`` maps it to a
+    ``rate_limited`` GeocodingError.
     """
     global _last_upstream_at
     with _rate_lock:
@@ -92,10 +99,9 @@ def _wait_for_rate_slot(deadline=None):
         wait = scheduled - now
         if wait > 0:
             if deadline is not None and wait > deadline.usable():
-                raise GeocodingError(
+                raise DeadlineExceededError(
                     'Geocoding rate control would exceed the request '
                     'time budget; retry shortly.',
-                    code='rate_limited',
                     retry_after_seconds=wait,
                 )
             time.sleep(wait)
@@ -118,7 +124,6 @@ def geocode(query, limit=5, deadline=None):
         if cached and cached[0] > now:
             return [dict(candidate) for candidate in cached[1]]
 
-    _wait_for_rate_slot(deadline=deadline)
     try:
         response = request_with_retries(
             'GET',
@@ -132,6 +137,8 @@ def geocode(query, limit=5, deadline=None):
             headers={'User-Agent': USER_AGENT},
             timeout=REQUEST_TIMEOUT,
             deadline=deadline,
+            # R3: rate control per attempt, retries included.
+            attempt_gate=lambda: _rate_gate(deadline=deadline),
         )
     except DeadlineExceededError as exc:
         code = 'rate_limited' if exc.retry_after_seconds is not None else 'provider_timeout'

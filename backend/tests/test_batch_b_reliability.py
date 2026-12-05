@@ -58,16 +58,20 @@ def _hourly_payload(start, hours=120):
 
 
 # --- F07 cache + rate control ---
+# R3: these tests mock the HTTP transport UNDER the real retry
+# helper (planner.http_utils.requests.request), never the helper
+# itself — mocking the helper hid the internal retries that used to
+# bypass the rate limiter.
 
 def test_f07_repeat_query_served_from_cache():
     with patch(
-        'planner.routing.geocoding.request_with_retries',
+        'planner.http_utils.requests.request',
         return_value=_mock_response(NOMINATIM_RESPONSE),
-    ) as mock_upstream:
+    ) as mock_transport:
         first = geocoding.geocode('Dallas')
         second = geocoding.geocode('Dallas')
         third = geocoding.geocode('dallas')  # case-insensitive key
-    assert mock_upstream.call_count == 1
+    assert mock_transport.call_count == 1  # repeats cause no upstream call
     assert first == second == third
     assert first[0]['city'] == 'Dallas'
 
@@ -85,38 +89,57 @@ class _FakeTime:
         self.now += float(seconds)
 
 
+def _recording_transport(fake_time, responses):
+    """Fake requests.request recording each attempt's start time."""
+    starts = []
+    queue = list(responses)
+
+    def fake_request(method, url, **kwargs):
+        starts.append(fake_time.monotonic())
+        return queue.pop(0) if len(queue) > 1 else queue[0]
+
+    return fake_request, starts
+
+
 def test_f07_upstream_calls_are_spaced(monkeypatch):
+    from planner import http_utils
+
     monkeypatch.setattr(geocoding, 'MIN_UPSTREAM_INTERVAL_SECONDS', 1.0)
     fake_time = _FakeTime()
+    transport, starts = _recording_transport(
+        fake_time, [_mock_response(NOMINATIM_RESPONSE)]
+    )
     with (
         patch.object(geocoding, 'time', fake_time),
-        patch(
-            'planner.routing.geocoding.request_with_retries',
-            return_value=_mock_response(NOMINATIM_RESPONSE),
-        ) as mock_upstream,
+        patch.object(http_utils, 'time', fake_time),
+        patch('planner.http_utils.requests.request', side_effect=transport),
     ):
         geocoding.geocode('Dallas')
         geocoding.geocode('Houston')  # different query: upstream again
-    assert mock_upstream.call_count == 2
-    assert fake_time.sleeps == [pytest.approx(1.0)]  # second call waited 1 s
+    assert len(starts) == 2
+    assert starts[1] - starts[0] >= 1.0  # second attempt waited 1 s
 
 
 def test_f07_rate_wait_beyond_deadline_is_retryable_error(monkeypatch):
+    from planner import http_utils
+
     monkeypatch.setattr(geocoding, 'MIN_UPSTREAM_INTERVAL_SECONDS', 1.0)
     fake_time = _FakeTime()
     deadline = Deadline(0.5, clock=fake_time.monotonic)
+    transport, starts = _recording_transport(
+        fake_time, [_mock_response(NOMINATIM_RESPONSE)]
+    )
     with (
         patch.object(geocoding, 'time', fake_time),
-        patch(
-            'planner.routing.geocoding.request_with_retries',
-            return_value=_mock_response(NOMINATIM_RESPONSE),
-        ),
+        patch.object(http_utils, 'time', fake_time),
+        patch('planner.http_utils.requests.request', side_effect=transport),
     ):
         geocoding.geocode('Dallas')
         with pytest.raises(geocoding.GeocodingError) as excinfo:
             geocoding.geocode('Houston', deadline=deadline)
     assert excinfo.value.code == 'rate_limited'
     assert excinfo.value.retry_after_seconds == pytest.approx(1.0)
+    assert len(starts) == 1  # the blocked attempt never went upstream
 
 
 # --- F10 partial weather batches ---

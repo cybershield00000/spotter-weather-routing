@@ -138,7 +138,10 @@ def _retry_delay(response, attempt):
     return BACKOFF_BASE_SECONDS * (2 ** attempt)
 
 
-def request_with_retries(method, url, *, timeout, max_retries=MAX_RETRIES, deadline=None, **kwargs):
+def request_with_retries(
+    method, url, *, timeout, max_retries=MAX_RETRIES, deadline=None,
+    attempt_gate=None, **kwargs
+):
     """requests.request with the shared transient-retry policy.
 
     When ``deadline`` (a ``Deadline``) is given, every attempt's
@@ -146,10 +149,19 @@ def request_with_retries(method, url, *, timeout, max_retries=MAX_RETRIES, deadl
     a Retry-After longer than the budget raises
     ``DeadlineExceededError`` with ``retry_after_seconds`` instead
     of retrying early (F08).
+
+    ``attempt_gate`` (R3) is an optional zero-argument callable run
+    before EVERY upstream attempt — first tries and retries alike —
+    so callers can enforce per-attempt controls such as a provider
+    rate limit that internal retries must not bypass. The gate may
+    sleep to space attempts and may raise ``DeadlineExceededError``
+    to abort before an attempt that cannot be scheduled in budget.
     """
     last_response = None
     last_exc = None
     for attempt in range(max_retries + 1):
+        if attempt_gate is not None:
+            attempt_gate()
         effective_timeout = deadline.timeout_for(timeout) if deadline is not None else timeout
         try:
             response = requests.request(method, url, timeout=effective_timeout, **kwargs)
