@@ -132,11 +132,15 @@ def test_slow_drip_still_aborted_at_total_budget_real_transport():
                 'GET', f'{base}/slow', timeout=5, max_retries=0,
                 deadline=deadline,
             )
+        # Measure before shutdown(): its 0.5 s poll interval is not
+        # cancellation latency.
+        elapsed = time.monotonic() - started
     finally:
         server.shutdown()
-    elapsed = time.monotonic() - started
-    # Full drip would take ~2 s; the total budget must cut it off.
-    assert elapsed < 1.0
+    # Full drip would take ~2 s; the total budget must cut it off
+    # within budget + a small scheduling margin (T1 tightened this
+    # from < 1.0, which passed late cancellations).
+    assert elapsed < 0.45
 
 
 def test_geocode_happy_path_returns_candidates(monkeypatch):

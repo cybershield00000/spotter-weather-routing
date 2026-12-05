@@ -34,10 +34,37 @@ R2 — total transport deadline:
   smaller of the caller's timeout cap and the deadline's usable
   budget); on expiry the response is closed immediately, which
   tears down the socket instead of leaving a blocked worker.
+
+T1 — cancellation must also cover headers and compressed reads:
+
+- The third review showed two gaps in the R2 mechanism:
+  ``requests.request(stream=True)`` still blocks until response
+  headers complete (a header dripping one byte per 40 ms returned
+  at 0.77 s against a 0.30 s budget), and
+  ``raw.read1(decode_content=True)`` can loop internally until the
+  gzip decoder yields output (slow gzip returned at 0.55 s). Clock
+  checks between reads cannot interrupt either blocked call.
+- Each attempt now (a) registers its connected socket — via
+  one-time wrappers on urllib3's ``HTTPConnection.connect`` /
+  ``HTTPSConnection.connect``, active only while a per-attempt
+  registry is set in a context variable — and starts a watchdog
+  thread that ``shutdown()``s the registered sockets when the
+  attempt budget expires, which interrupts a blocked header or
+  body read in the calling thread; and (b) reads the *encoded*
+  body with ``read1(decode_content=False)`` (one socket read per
+  call, clock-checked) and decompresses gzip/deflate itself, so
+  no decoder-internal loop can outrun the clock either. The
+  watchdog is the backstop for every phase after connect;
+  connect itself stays bounded by the socket timeout
+  (= attempt budget). Retry-After handling is unchanged.
 """
 
+import contextvars
 import math
+import socket
+import threading
 import time
+import zlib
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
@@ -157,65 +184,207 @@ class _TransportDeadlineExceeded(Exception):
     """One attempt's total transport budget expired mid-download (R2)."""
 
 
+# --- T1: socket registration for watchdog cancellation ---
+#
+# The watchdog needs a handle on the attempt's socket while the
+# calling thread is blocked inside requests/urllib3 (header parse
+# or a decoder-internal read loop). urllib3 connection ``connect``
+# methods are wrapped once: after a successful connect they add
+# ``self.sock`` — the final socket, i.e. the SSLSocket for HTTPS,
+# which owns the fd after TLS wrap (the pre-wrap socket object is
+# detached and useless for shutdown) — to a per-attempt registry
+# held in a context variable. With no registry set the wrappers
+# are transparent, so unrelated urllib3 use is unaffected. The
+# registry is per-attempt and set in the calling thread, which is
+# the thread that runs the request, so concurrent attempts each
+# register into their own set.
+
+_socket_registry_var = contextvars.ContextVar(
+    'http_utils_socket_registry', default=None
+)
+_socket_registration_lock = threading.Lock()
+_socket_registration_installed = False
+
+
+def _install_socket_registration():
+    global _socket_registration_installed
+    if _socket_registration_installed:
+        return
+    with _socket_registration_lock:
+        if _socket_registration_installed:
+            return
+        _socket_registration_installed = True
+        try:
+            from urllib3.connection import HTTPConnection, HTTPSConnection
+        except Exception:
+            return
+
+        def _wrap(original_connect):
+            def connect(self):
+                original_connect(self)
+                registry = _socket_registry_var.get()
+                sock = getattr(self, 'sock', None)
+                if registry is not None and sock is not None:
+                    registry.add(sock)
+
+            return connect
+
+        HTTPConnection.connect = _wrap(HTTPConnection.connect)
+        HTTPSConnection.connect = _wrap(HTTPSConnection.connect)
+
+
+def _start_watchdog(registry, total_seconds):
+    """Daemon thread that shuts down registered sockets at budget.
+
+    ``shutdown()`` (not ``close()``) is what interrupts a blocked
+    recv in another thread: the read returns/raises immediately
+    instead of waiting for more trickling bytes. Returns the stop
+    event; setting it disarms the watchdog.
+    """
+    stop = threading.Event()
+    if total_seconds is None or total_seconds <= 0:
+        return stop
+
+    def _watchdog():
+        if not stop.wait(timeout=total_seconds):
+            for sock in list(registry):
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except (OSError, ValueError):
+                    pass
+
+    threading.Thread(
+        target=_watchdog, daemon=True, name='http-deadline-watchdog'
+    ).start()
+    return stop
+
+
+def _decompressor_for(response):
+    """zlib decompressor for gzip/deflate bodies, else None (T1).
+
+    ``wbits=47`` auto-detects the zlib/gzip header. Encodings we
+    do not decompress ourselves (identity, or anything unexpected)
+    return None and the caller falls back to urllib3 decoding —
+    still bounded by the watchdog.
+    """
+    headers = getattr(response, 'headers', None) or {}
+    encoding = str(headers.get('Content-Encoding') or 'identity').strip().lower()
+    if encoding in ('gzip', 'deflate'):
+        return zlib.decompressobj(47)
+    return None
+
+
+def _decompress_chunk(decompressor, chunk):
+    """Decompress one encoded chunk, handling multi-member gzip."""
+    try:
+        output = decompressor.decompress(chunk)
+        while decompressor.eof and decompressor.unused_data:
+            rest = decompressor.unused_data
+            decompressor = zlib.decompressobj(47)
+            output += decompressor.decompress(rest)
+        return output, decompressor
+    except zlib.error as exc:
+        raise requests.exceptions.ContentDecodingError(exc) from exc
+
+
 def _request_once(method, url, *, total_seconds, clock, **kwargs):
-    """One HTTP attempt bounded by a TOTAL transport deadline (R2).
+    """One HTTP attempt bounded by a TOTAL transport deadline.
 
     The scalar ``requests`` timeout still caps connect/idle gaps,
     but the binding limit is ``total_seconds`` of monotonic time
-    covering connect AND body download. The body is consumed with
-    ``raw.read1`` — one underlying socket read per call, so the
-    clock check runs as data actually arrives instead of waiting
-    for a fixed-size chunk to fill (``iter_content(8192)`` blocks
-    until 8 KiB or EOF, which is exactly how a 1-byte-per-50 ms
-    drip defeated the old timeout). The response is closed the
-    moment the budget expires, tearing down the socket. The
-    materialized body is stored on the response so
-    ``.content``/``.json()`` keep working after the stream closes.
+    covering connect, headers AND body download (R2 + T1):
 
-    ``decode_content=True`` is load-bearing: requests sets
-    ``raw.decode_content = False`` (it decodes via
-    ``iter_content``/``raw.stream`` instead), so a bare ``read1``
-    returns the *encoded* wire bytes — gzip bodies from
-    Nominatim/Open-Meteo/OSRM arrived as ``\\x1f\\x8b...`` and
-    every ``.json()`` failed (post-R2 live regression). urllib3
-    decode/transport errors are mapped to the same requests
-    exceptions ``iter_content`` raises, so callers' structured
-    error handling keeps working.
+    - A watchdog thread shuts down the attempt's registered
+      sockets when the budget expires, interrupting a read blocked
+      in header parsing or inside urllib3 — phases the calling
+      thread cannot clock-check because control has not returned.
+    - The body is consumed with ``raw.read1(decode_content=False)``
+      — one underlying socket read per call, clock-checked as data
+      arrives — and gzip/deflate bodies are decompressed here, so
+      no decoder-internal loop can outrun the clock either (the
+      post-R2 live regression was the opposite bug: a bare
+      ``read1`` returned *encoded* bytes because requests sets
+      ``raw.decode_content = False``; decoding is now explicit).
+
+    The materialized body is stored on the response so
+    ``.content``/``.json()`` keep working after the stream closes.
+    urllib3 decode/transport errors are mapped to the same
+    requests exceptions ``iter_content`` raises, so callers'
+    structured error handling keeps working. Any failure that
+    surfaces after the budget is spent (e.g. the connection error
+    a watchdog shutdown produces) is reported as the deadline
+    error, not as transport noise.
     """
     from urllib3.exceptions import DecodeError, ProtocolError, ReadTimeoutError
 
+    _install_socket_registration()
     started = clock()
-    response = requests.request(
-        method, url, timeout=total_seconds, stream=True, **kwargs
-    )
-    chunks = []
+    registry = set()
+    token = _socket_registry_var.set(registry)
+    stop = _start_watchdog(registry, total_seconds)
+    response = None
     try:
-        while True:
+        response = requests.request(
+            method, url, timeout=total_seconds, stream=True, **kwargs
+        )
+        decompressor = _decompressor_for(response)
+        # Bodies we do not decompress ourselves (identity handled by
+        # decompressor=None; unexpected encodings) let urllib3
+        # decode — the watchdog still bounds those reads.
+        headers = getattr(response, 'headers', None) or {}
+        encoding = str(headers.get('Content-Encoding') or 'identity').strip().lower()
+        urllib3_decode = decompressor is None and encoding not in ('', 'identity')
+        chunks = []
+        try:
+            while True:
+                if clock() - started > total_seconds:
+                    raise _TransportDeadlineExceeded(
+                        f'Provider response exceeded the {total_seconds:g} s '
+                        'total transport budget during download.'
+                    )
+                try:
+                    chunk = response.raw.read1(
+                        65536, decode_content=urllib3_decode
+                    )
+                except DecodeError as exc:
+                    raise requests.exceptions.ContentDecodingError(exc) from exc
+                except ProtocolError as exc:
+                    raise requests.exceptions.ChunkedEncodingError(exc) from exc
+                except ReadTimeoutError as exc:
+                    raise requests.ConnectionError(exc) from exc
+                if not chunk:
+                    break
+                if decompressor is not None:
+                    output, decompressor = _decompress_chunk(decompressor, chunk)
+                    chunks.append(output)
+                else:
+                    chunks.append(chunk)
+            if decompressor is not None:
+                try:
+                    chunks.append(decompressor.flush())
+                except zlib.error as exc:
+                    raise requests.exceptions.ContentDecodingError(exc) from exc
             if clock() - started > total_seconds:
                 raise _TransportDeadlineExceeded(
                     f'Provider response exceeded the {total_seconds:g} s '
                     'total transport budget during download.'
                 )
-            try:
-                chunk = response.raw.read1(65536, decode_content=True)
-            except DecodeError as exc:
-                raise requests.exceptions.ContentDecodingError(exc) from exc
-            except ProtocolError as exc:
-                raise requests.exceptions.ChunkedEncodingError(exc) from exc
-            except ReadTimeoutError as exc:
-                raise requests.ConnectionError(exc) from exc
-            if not chunk:
-                break
-            chunks.append(chunk)
+        finally:
+            response.close()
+        response._content = b''.join(chunks)
+        return response
+    except _TransportDeadlineExceeded:
+        raise
+    except Exception as exc:
         if clock() - started > total_seconds:
             raise _TransportDeadlineExceeded(
                 f'Provider response exceeded the {total_seconds:g} s '
-                'total transport budget during download.'
-            )
+                'total transport budget.'
+            ) from exc
+        raise
     finally:
-        response.close()
-    response._content = b''.join(chunks)
-    return response
+        stop.set()
+        _socket_registry_var.reset(token)
 
 
 def request_with_retries(

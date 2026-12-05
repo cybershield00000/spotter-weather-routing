@@ -5,6 +5,19 @@ revision and passes after the fix. All provider HTTP is served by
 local loopback servers; no live quota used.
 """
 
+import gzip
+import json
+import shutil
+import ssl
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+import requests
+
+from planner import http_utils
 from planner.routing.models import (
     DEDUPE_TOLERANCE_MILES,
     Route,
@@ -92,3 +105,267 @@ def test_t2_conservative_bound_keeps_near_tolerance_routes():
     assert routes_are_duplicates(base, near)
     assert not routes_are_duplicates(base, far)
     assert not routes_are_duplicates(far, base)
+
+
+# --- T1: cancellation covers headers and compressed bodies ---
+#
+# Real loopback servers + the real requests/urllib3 stack, budget
+# 0.30 s throughout. Cancellation must land within budget + 0.15 s
+# scheduling margin (the old `elapsed < 1.0` assertion passed both
+# remaining failures: slow headers at 0.77 s, slow gzip at 0.55 s).
+
+_BUDGET = 0.30
+_MARGIN_LIMIT = _BUDGET + 0.15
+_JSON_BODY = json.dumps(
+    [{'display_name': 'Dallas', 'lat': '32.7', 'lon': '-96.8'}]
+).encode('utf-8')
+_GZIP_BODY = gzip.compress(_JSON_BODY)
+
+
+def _serve(handler_class, tls_context=None):
+    server = ThreadingHTTPServer(('127.0.0.1', 0), handler_class)
+    if tls_context is not None:
+        server.socket = tls_context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    scheme = 'https' if tls_context is not None else 'http'
+    return server, f'{scheme}://127.0.0.1:{server.server_address[1]}'
+
+
+class _SlowHeadersHandler(BaseHTTPRequestHandler):
+    """Valid response whose headers drip one byte every 40 ms."""
+
+    def do_GET(self):
+        raw = (
+            b'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n'
+            b'Content-Length: 2\r\n\r\nok'
+        )
+        try:
+            for byte in raw:
+                self.wfile.write(bytes([byte]))
+                self.wfile.flush()
+                time.sleep(0.04)
+        except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
+            pass
+
+    def log_message(self, *args):
+        pass
+
+
+class _SlowGzipHandler(BaseHTTPRequestHandler):
+    """Ordinary gzip body dripping one byte every 50 ms."""
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Encoding', 'gzip')
+        self.send_header('Content-Length', str(len(_GZIP_BODY)))
+        self.end_headers()
+        try:
+            for byte in _GZIP_BODY:
+                self.wfile.write(bytes([byte]))
+                self.wfile.flush()
+                time.sleep(0.05)
+        except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
+            pass
+
+    def log_message(self, *args):
+        pass
+
+
+class _NormalGzipHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Encoding', 'gzip')
+        self.send_header('Content-Length', str(len(_GZIP_BODY)))
+        self.end_headers()
+        self.wfile.write(_GZIP_BODY)
+
+    def log_message(self, *args):
+        pass
+
+
+class _ChunkedGzipHandler(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Encoding', 'gzip')
+        self.send_header('Transfer-Encoding', 'chunked')
+        self.end_headers()
+        for i in range(0, len(_GZIP_BODY), 16):
+            chunk = _GZIP_BODY[i:i + 16]
+            self.wfile.write(f'{len(chunk):X}\r\n'.encode() + chunk + b'\r\n')
+        self.wfile.write(b'0\r\n\r\n')
+
+    def log_message(self, *args):
+        pass
+
+
+class _PlainDripHandler(BaseHTTPRequestHandler):
+    """Uncompressed body dripping one byte every 50 ms."""
+
+    def do_GET(self):
+        body = b'x' * 40
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/plain')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        try:
+            for byte in body:
+                self.wfile.write(bytes([byte]))
+                self.wfile.flush()
+                time.sleep(0.05)
+        except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
+            pass
+
+    def log_message(self, *args):
+        pass
+
+
+def _timed_request(base, **kwargs):
+    started = time.monotonic()
+    try:
+        response = http_utils.request_with_retries(
+            'GET', f'{base}/', max_retries=0, **kwargs
+        )
+        return response, time.monotonic() - started, None
+    except Exception as exc:
+        return None, time.monotonic() - started, exc
+
+
+def _assert_cancelled(response, elapsed, exc):
+    # Timed out at the budget — never a late success, never an
+    # unrelated instant failure.
+    assert response is None
+    assert isinstance(
+        exc, (http_utils.DeadlineExceededError, requests.Timeout)
+    ), f'unexpected exception: {exc!r}'
+    assert elapsed < _MARGIN_LIMIT
+
+
+def test_t1_plain_slow_body_small_attempt_cap():
+    server, base = _serve(_PlainDripHandler)
+    try:
+        response, elapsed, exc = _timed_request(
+            base, timeout=0.15, deadline=http_utils.Deadline(_BUDGET)
+        )
+    finally:
+        server.shutdown()
+    _assert_cancelled(response, elapsed, exc)
+
+
+def test_t1_plain_slow_body_large_attempt_cap():
+    server, base = _serve(_PlainDripHandler)
+    try:
+        response, elapsed, exc = _timed_request(
+            base, timeout=5, deadline=http_utils.Deadline(_BUDGET)
+        )
+    finally:
+        server.shutdown()
+    _assert_cancelled(response, elapsed, exc)
+
+
+def test_t1_normal_gzip_still_decodes():
+    server, base = _serve(_NormalGzipHandler)
+    try:
+        response, elapsed, exc = _timed_request(base, timeout=5)
+    finally:
+        server.shutdown()
+    assert response is not None
+    assert response.status_code == 200
+    assert response.content == _JSON_BODY
+    assert elapsed < _MARGIN_LIMIT
+
+
+def test_t1_chunked_gzip_still_decodes():
+    server, base = _serve(_ChunkedGzipHandler)
+    try:
+        response, elapsed, exc = _timed_request(base, timeout=5)
+    finally:
+        server.shutdown()
+    assert response is not None
+    assert response.status_code == 200
+    assert response.content == _JSON_BODY
+    assert elapsed < _MARGIN_LIMIT
+
+
+def test_t1_slow_headers_cancelled_at_budget():
+    server, base = _serve(_SlowHeadersHandler)
+    try:
+        response, elapsed, exc = _timed_request(
+            base, timeout=5, deadline=http_utils.Deadline(_BUDGET)
+        )
+    finally:
+        server.shutdown()
+    _assert_cancelled(response, elapsed, exc)
+
+
+def test_t1_slow_gzip_cancelled_at_budget():
+    server, base = _serve(_SlowGzipHandler)
+    try:
+        response, elapsed, exc = _timed_request(
+            base, timeout=5, deadline=http_utils.Deadline(_BUDGET)
+        )
+    finally:
+        server.shutdown()
+    _assert_cancelled(response, elapsed, exc)
+
+
+@pytest.fixture(scope='module')
+def _tls_context(tmp_path_factory):
+    """Throwaway self-signed loopback cert (generated, never stored)."""
+    if shutil.which('openssl') is None:
+        pytest.skip('openssl not available for TLS loopback tests')
+    tmp = tmp_path_factory.mktemp('tls')
+    cert = tmp / 'cert.pem'
+    key = tmp / 'key.pem'
+    subprocess.run(
+        [
+            'openssl', 'req', '-x509', '-newkey', 'rsa:2048',
+            '-keyout', str(key), '-out', str(cert), '-days', '2',
+            '-nodes', '-subj', '/CN=127.0.0.1',
+            '-addext', 'subjectAltName=IP:127.0.0.1',
+        ],
+        check=True, capture_output=True,
+    )
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(str(cert), str(key))
+    return context
+
+
+def test_t1_https_slow_headers_cancelled_at_budget(_tls_context):
+    server, base = _serve(_SlowHeadersHandler, tls_context=_tls_context)
+    try:
+        response, elapsed, exc = _timed_request(
+            base, timeout=5, deadline=http_utils.Deadline(_BUDGET),
+            verify=False,
+        )
+    finally:
+        server.shutdown()
+    _assert_cancelled(response, elapsed, exc)
+
+
+def test_t1_https_slow_gzip_cancelled_at_budget(_tls_context):
+    server, base = _serve(_SlowGzipHandler, tls_context=_tls_context)
+    try:
+        response, elapsed, exc = _timed_request(
+            base, timeout=5, deadline=http_utils.Deadline(_BUDGET),
+            verify=False,
+        )
+    finally:
+        server.shutdown()
+    _assert_cancelled(response, elapsed, exc)
+
+
+def test_t1_https_normal_gzip_still_decodes(_tls_context):
+    server, base = _serve(_NormalGzipHandler, tls_context=_tls_context)
+    try:
+        response, elapsed, exc = _timed_request(base, timeout=5, verify=False)
+    finally:
+        server.shutdown()
+    assert response is not None
+    assert response.status_code == 200
+    assert response.content == _JSON_BODY
+    assert elapsed < _MARGIN_LIMIT
