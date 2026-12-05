@@ -8,13 +8,14 @@ import {
   TileLayer,
   useMap,
 } from 'react-leaflet'
-import type { Checkpoint, ForecastPoint, PlanResponse } from '../types/api'
+import type { Checkpoint, ForecastPoint, PlanResponse, RouteOption } from '../types/api'
 import {
   RISK_COLORS,
   RISK_LABELS,
   formatLocalDateTime,
   formatMiles,
   formatNumber,
+  providerLabel,
   routeColor,
   routeLabel,
 } from '../utils/format'
@@ -50,16 +51,29 @@ function CheckpointPopup({
   checkpoint,
   loadLb,
   timezone,
+  route,
+  routeIndex,
 }: {
   checkpoint: Checkpoint
   loadLb: number
   timezone: string
+  route: RouteOption
+  routeIndex: number
 }) {
   const weather = checkpoint.weather
   return (
     <div className="checkpoint-popup">
-      <strong>Checkpoint at {formatMiles(checkpoint.distance_miles)}</strong>
+      <strong>
+        {routeLabel(routeIndex)} checkpoint at {formatMiles(checkpoint.distance_miles)}
+      </strong>
       <dl>
+        <div>
+          <dt>Route</dt>
+          <dd>
+            {providerLabel(route.provider)} · {route.vehicle_profile}
+            {route.timing_is_estimate ? ' · timing estimated' : ''}
+          </dd>
+        </div>
         <div>
           <dt>ETA</dt>
           <dd>{formatLocalDateTime(checkpoint.eta_local, timezone)}</dd>
@@ -151,6 +165,8 @@ function RouteMap({
             <Popup>
               {routeLabel(index)} — {formatMiles(route.distance_miles)}
               {recommended ? ' (Recommended)' : ''}
+              <br />
+              {providerLabel(route.provider)} · {route.vehicle_profile}
             </Popup>
           </Polyline>
         )
@@ -175,6 +191,8 @@ function RouteMap({
                   checkpoint={checkpoint}
                   loadLb={plan.load_lb}
                   timezone={plan.departure_timezone}
+                  route={route}
+                  routeIndex={index}
                 />
               </Popup>
             </CircleMarker>

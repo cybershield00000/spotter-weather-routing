@@ -343,7 +343,7 @@ def test_plan_returns_real_routes(client):
     assert body['routes'][0]['checkpoints'][0]['risk']['level'] == 'unknown'
     assert body['recommended_route_id'] is None
     assert 'Postpone' in body['recommendation_reason']
-    assert body['data_sources']['routing'] == 'osrm'
+    assert body['data_sources']['routing'] == ['osrm']  # F04: all providers used
     assert not any('Phases 5-6' in w for w in body['warnings'])
 
 

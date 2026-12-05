@@ -66,7 +66,14 @@ def cumulative_distances_miles(points):
 
 @dataclass
 class Route:
-    """Provider-independent route (task 027)."""
+    """Provider-independent route (task 027).
+
+    ``vehicle_profile`` records which vehicle model produced the
+    route (F04): ``'truck (driving-hgv)'`` for OpenRouteService,
+    ``'car'`` for the OSRM demo. The conservative default is
+    ``'car'`` — a route is never presented as truck-verified unless
+    a truck profile actually produced it.
+    """
 
     id: str
     geometry: list  # [(lat, lon), ...]
@@ -74,6 +81,7 @@ class Route:
     duration_seconds: float
     provider: str
     limitations: list = field(default_factory=list)
+    vehicle_profile: str = 'car'
     # Per-point elapsed seconds from the provider, when available.
     # None means timing must be estimated proportionally (task 030).
     point_elapsed_seconds: list = None
@@ -105,24 +113,107 @@ class Route:
     def arrival_at(self, departure_at):
         return departure_at + timedelta(seconds=self.duration_seconds)
 
-    def signature(self):
-        """Coarse identity used to drop near-duplicate routes (task 026)."""
-        if not self.geometry:
-            return (round(self.distance_miles, 1),)
-        picks = [self.geometry[0], self.geometry[len(self.geometry) // 2], self.geometry[-1]]
-        rounded = tuple((round(lat, 3), round(lon, 3)) for lat, lon in picks)
-        return rounded + (round(self.distance_miles, 1),)
+# F06 — geometry deduplication. The old signature (start, middle
+# *array element*, end, rounded distance) both kept the same road
+# twice when vertex density differed and dropped genuinely
+# different corridors that happened to share those three picks.
+# Routes are now compared by resampling each polyline at a
+# consistent distance interval and requiring every corresponding
+# resampled point to lie within the tolerance of the other route's
+# point at the same distance along the route.
+RESAMPLE_INTERVAL_MILES = 1.0
+# Two resampled points farther apart than this are different roads.
+DEDUPE_TOLERANCE_MILES = 0.5
+# Provider totals for the same road can differ slightly; routes
+# whose totals differ by more than this are never duplicates.
+DEDUPE_DISTANCE_TOLERANCE_MILES = 2.0
+DEDUPE_DISTANCE_TOLERANCE_RATIO = 0.02
+
+
+def _point_at_distance(points, cumulative, target_miles):
+    """Interpolated point at a cumulative distance along a polyline."""
+    if not points:
+        return None
+    if len(points) == 1 or target_miles <= 0:
+        return points[0]
+    if target_miles >= cumulative[-1]:
+        return points[-1]
+    for index in range(1, len(points)):
+        if target_miles <= cumulative[index]:
+            seg_len = cumulative[index] - cumulative[index - 1]
+            if seg_len <= 0:
+                return points[index]
+            fraction = (target_miles - cumulative[index - 1]) / seg_len
+            lat1, lon1 = points[index - 1]
+            lat2, lon2 = points[index]
+            return (lat1 + (lat2 - lat1) * fraction, lon1 + (lon2 - lon1) * fraction)
+    return points[-1]
+
+
+def resample_geometry(points, interval_miles=RESAMPLE_INTERVAL_MILES):
+    """Points every ``interval_miles`` along the polyline, plus the end.
+
+    Vertex density of the input does not affect the result (beyond
+    interpolation on the same segments), which is what makes the
+    duplicate comparison density-independent (F06).
+    """
+    if not points:
+        return []
+    cumulative = cumulative_distances_miles(points)
+    total = cumulative[-1] if cumulative else 0.0
+    if total <= 0:
+        return [points[0]]
+    resampled = []
+    distance = 0.0
+    while distance < total:
+        resampled.append(_point_at_distance(points, cumulative, distance))
+        distance += float(interval_miles)
+    resampled.append(points[-1])
+    return resampled
+
+
+def routes_are_duplicates(first, second):
+    """True when two routes trace the same corridor (F06).
+
+    Both geometries are resampled at ``RESAMPLE_INTERVAL_MILES``;
+    the routes are duplicates only when their provider distances
+    agree within tolerance AND every corresponding resampled point
+    (same distance along the route) is within
+    ``DEDUPE_TOLERANCE_MILES``. Routes that share terminals but
+    take different corridors fail the point comparison and are
+    preserved.
+    """
+    if not first.geometry or not second.geometry:
+        return False
+    distance_gap = abs(float(first.distance_miles) - float(second.distance_miles))
+    allowed_gap = max(
+        DEDUPE_DISTANCE_TOLERANCE_MILES,
+        DEDUPE_DISTANCE_TOLERANCE_RATIO
+        * max(float(first.distance_miles), float(second.distance_miles)),
+    )
+    if distance_gap > allowed_gap:
+        return False
+    resampled_first = resample_geometry(first.geometry)
+    resampled_second = resample_geometry(second.geometry)
+    # Endpoints must agree (same terminals within tolerance).
+    for point_a, point_b in (
+        (resampled_first[0], resampled_second[0]),
+        (resampled_first[-1], resampled_second[-1]),
+    ):
+        if haversine_miles(point_a[0], point_a[1], point_b[0], point_b[1]) > DEDUPE_TOLERANCE_MILES:
+            return False
+    for point_a, point_b in zip(resampled_first, resampled_second, strict=False):
+        if haversine_miles(point_a[0], point_a[1], point_b[0], point_b[1]) > DEDUPE_TOLERANCE_MILES:
+            return False
+    return True
 
 
 def dedupe_routes(routes):
-    """Drop routes whose coarse signature matches an earlier route."""
-    seen = set()
+    """Drop routes that duplicate an earlier route's corridor (F06)."""
     unique = []
     for route in routes:
-        sig = route.signature()
-        if sig in seen:
+        if any(routes_are_duplicates(route, kept) for kept in unique):
             continue
-        seen.add(sig)
         unique.append(route)
     return unique
 
@@ -148,6 +239,7 @@ def route_to_dict(route, departure_at, checkpoints=None, display_tz=None, summar
             arrival.astimezone(display_tz).isoformat() if arrival and display_tz else None
         ),
         'provider': route.provider,
+        'vehicle_profile': route.vehicle_profile,
         'timing_is_estimate': route.timing_is_estimate,
         'limitations': route.limitations,
         'checkpoints': checkpoints if checkpoints is not None else [],

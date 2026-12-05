@@ -57,6 +57,9 @@ export interface RouteOption {
   eta: string
   eta_local: string
   provider: string
+  // F04: vehicle model that produced this route, e.g.
+  // 'truck (driving-hgv)' (OpenRouteService) or 'car' (OSRM demo).
+  vehicle_profile: string
   timing_is_estimate: boolean
   limitations: string[]
   checkpoints: Checkpoint[]
@@ -111,7 +114,8 @@ export interface PlanResponse {
   forecast_frames: ForecastFrame[]
   weather_coverage: WeatherCoverage
   warnings: string[]
-  data_sources: Record<string, string>
+  // F04: routing lists every provider actually used.
+  data_sources: { routing: string[]; geocoding: string; weather: string }
 }
 
 export interface GeocodeCandidate {

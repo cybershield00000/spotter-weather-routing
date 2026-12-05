@@ -245,7 +245,25 @@ def plan_trip(data):
 
     recommended_route_id, recommendation_reason = recommend(summaries)
 
+    # F04: honest recommendation wording. When any compared route is
+    # a car-profile route, the recommendation is only a weather-based
+    # preference; it must not imply verified truck suitability.
+    has_car_profile_route = any(route.vehicle_profile == 'car' for route in routes)
+    if has_car_profile_route:
+        recommendation_reason = (
+            f'{recommendation_reason} Note: this recommendation is a '
+            'weather-based preference only; truck restrictions were not '
+            'verified for car-profile routes, so physical/legal truck '
+            'suitability is not guaranteed for those routes.'
+        )
+
     warnings = origin_warnings + dest_warnings + route_warnings + weather_warnings
+    if has_car_profile_route:
+        warnings.append(
+            'Some routes use a car profile (OSRM demo); truck restrictions '
+            'were not verified for those routes. See each route card for '
+            'its provider and vehicle profile.'
+        )
     if any(route.timing_is_estimate for route in routes):
         warnings.append(
             'Per-point ETAs are estimated proportionally to distance; '
@@ -274,7 +292,9 @@ def plan_trip(data):
         'weather_coverage': coverage,
         'warnings': warnings,
         'data_sources': {
-            'routing': routes[0].provider if routes else None,
+            # F04: ALL routing providers actually used, in route
+            # order — not just the first route's provider.
+            'routing': list(dict.fromkeys(route.provider for route in routes)),
             'geocoding': 'nominatim',
             'weather': 'open-meteo',
         },

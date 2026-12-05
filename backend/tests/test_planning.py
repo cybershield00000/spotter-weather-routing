@@ -241,7 +241,10 @@ def test_transient_503_is_retried_then_succeeds():
     assert mock_sleep.called
 
 
-def test_retry_after_header_is_respected_and_capped():
+def test_retry_after_header_is_respected_not_shortened():
+    # F08: Retry-After must never be shortened (the old 2 s cap
+    # retried earlier than the provider allowed). Without a
+    # deadline the full 30 s delay is used (sleep is mocked).
     busy = _mock_response({}, status_code=429, headers={'Retry-After': '30'})
     ok = _mock_response({})
     with (
@@ -250,10 +253,10 @@ def test_retry_after_header_is_respected_and_capped():
         ),
         patch('planner.http_utils.time.sleep', return_value=None) as mock_sleep,
     ):
-        from planner.http_utils import MAX_RETRY_AFTER_SECONDS, request_with_retries
+        from planner.http_utils import request_with_retries
 
         request_with_retries('GET', 'https://example.invalid', timeout=5)
-    assert mock_sleep.call_args.args[0] == MAX_RETRY_AFTER_SECONDS
+    assert mock_sleep.call_args.args[0] == 30.0
 
 
 def test_non_transient_400_is_not_retried():

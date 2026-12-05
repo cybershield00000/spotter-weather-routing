@@ -27,6 +27,16 @@ export function routeColor(index: number): string {
   return ROUTE_COLORS[index % ROUTE_COLORS.length]
 }
 
+// F04: human-readable routing provider names for per-route provenance.
+const PROVIDER_LABELS: Record<string, string> = {
+  osrm: 'OSRM demo',
+  openrouteservice: 'OpenRouteService',
+}
+
+export function providerLabel(provider: string): string {
+  return PROVIDER_LABELS[provider] ?? provider
+}
+
 export function routeLabel(index: number): string {
   return `Route ${String.fromCharCode(65 + index)}`
 }

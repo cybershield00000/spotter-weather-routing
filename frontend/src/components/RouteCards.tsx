@@ -4,6 +4,7 @@ import {
   formatDuration,
   formatLocalDateTime,
   formatMiles,
+  providerLabel,
   routeColor,
   routeLabel,
 } from '../utils/format'
@@ -82,6 +83,22 @@ function RouteCard({
           ETA weather coverage: <strong>{coveragePercent}%</strong>
         </span>
       </span>
+      {/* F04: per-route provenance — provider, vehicle profile,
+          timing model and limitations on every card. */}
+      <span className="route-provenance">
+        <span>
+          Provider: <strong>{providerLabel(route.provider)}</strong>
+        </span>
+        <span>
+          Vehicle profile: <strong>{route.vehicle_profile}</strong>
+        </span>
+        <span>
+          Timing: <strong>{route.timing_is_estimate ? 'estimated' : 'provider'}</strong>
+        </span>
+      </span>
+      {route.limitations.length > 0 && (
+        <span className="route-limitations">{route.limitations.join(' ')}</span>
+      )}
       {!route.eligible && route.eligibility_reasons.length > 0 && (
         <span className="route-ineligible-reasons">
           {route.eligibility_reasons.join(' ')}
