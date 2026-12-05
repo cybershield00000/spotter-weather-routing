@@ -83,6 +83,9 @@ export interface ForecastFrame {
   hour_offset: number
   time: string
   time_local: string
+  // F11: coverage of THIS frame's hour, distinct from the plan-level
+  // ETA coverage (PlanResponse.weather_coverage).
+  coverage: WeatherCoverage
   points: ForecastPoint[]
 }
 

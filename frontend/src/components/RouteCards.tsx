@@ -19,12 +19,14 @@ function RouteCard({
   index,
   recommended,
   selected,
+  timezone,
   onSelect,
 }: {
   route: RouteOption
   index: number
   recommended: boolean
   selected: boolean
+  timezone: string
   onSelect: () => void
 }) {
   const color = routeColor(index)
@@ -50,7 +52,7 @@ function RouteCard({
           Duration <strong>{formatDuration(route.duration_seconds)}</strong>
         </span>
         <span>
-          Arrival <strong>{formatLocalDateTime(route.eta_local)}</strong>
+          Arrival <strong>{formatLocalDateTime(route.eta_local, timezone)}</strong>
         </span>
       </span>
       <span className="route-risk-miles">
@@ -77,7 +79,7 @@ function RouteCard({
           </strong>
         </span>
         <span>
-          Weather coverage: <strong>{coveragePercent}%</strong>
+          ETA weather coverage: <strong>{coveragePercent}%</strong>
         </span>
       </span>
       {!route.eligible && route.eligibility_reasons.length > 0 && (
@@ -95,6 +97,9 @@ export default function RouteCards({ plan, selectedRouteId, onSelect }: RouteCar
       <h2>
         {plan.routes.length} route{plan.routes.length === 1 ? '' : 's'} found
       </h2>
+      <p className="timezone-label">
+        All times shown in {plan.departure_timezone}
+      </p>
       {plan.recommended_route_id ? (
         <p className="recommendation-reason">{plan.recommendation_reason}</p>
       ) : (
@@ -110,6 +115,7 @@ export default function RouteCards({ plan, selectedRouteId, onSelect }: RouteCar
             index={index}
             recommended={route.id === plan.recommended_route_id}
             selected={route.id === selectedRouteId}
+            timezone={plan.departure_timezone}
             onSelect={() => onSelect(route.id)}
           />
         ))}

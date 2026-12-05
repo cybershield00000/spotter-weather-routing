@@ -196,11 +196,12 @@ function App() {
                   <strong>
                     {plan.weather_coverage.ratio < 1 ? 'Partial data:' : 'Data notes:'}
                   </strong>{' '}
-                  weather coverage is{' '}
+                  arrival-time (ETA) weather coverage is{' '}
                   {Math.round(plan.weather_coverage.ratio * 100)}% (
                   {plan.weather_coverage.known} of {plan.weather_coverage.total}{' '}
                   checkpoints). Routes with missing weather are not eligible
-                  for recommendation.
+                  for recommendation. Coverage for the hour shown on the
+                  heatmap slider is reported separately under the map.
                   {plan.warnings.length > 0 && (
                     <ul>
                       {plan.warnings.map((warning) => (
@@ -268,6 +269,7 @@ function App() {
               onMetricChange={setMetric}
               showHeatmap={showHeatmap}
               onToggleHeatmap={setShowHeatmap}
+              timezone={plan.departure_timezone}
             />
           )}
         </main>

@@ -49,9 +49,11 @@ function FitBounds({ plan }: { plan: PlanResponse | null }) {
 function CheckpointPopup({
   checkpoint,
   loadLb,
+  timezone,
 }: {
   checkpoint: Checkpoint
   loadLb: number
+  timezone: string
 }) {
   const weather = checkpoint.weather
   return (
@@ -60,7 +62,7 @@ function CheckpointPopup({
       <dl>
         <div>
           <dt>ETA</dt>
-          <dd>{formatLocalDateTime(checkpoint.eta_local)}</dd>
+          <dd>{formatLocalDateTime(checkpoint.eta_local, timezone)}</dd>
         </div>
         <div>
           <dt>Risk</dt>
@@ -169,7 +171,11 @@ function RouteMap({
               }}
             >
               <Popup>
-                <CheckpointPopup checkpoint={checkpoint} loadLb={plan.load_lb} />
+                <CheckpointPopup
+                  checkpoint={checkpoint}
+                  loadLb={plan.load_lb}
+                  timezone={plan.departure_timezone}
+                />
               </Popup>
             </CircleMarker>
           )

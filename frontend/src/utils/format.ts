@@ -43,9 +43,13 @@ export function formatDuration(seconds: number): string {
   return minutes === 0 ? `${hours} h` : `${hours} h ${minutes} min`
 }
 
-// Backend returns ISO strings; *_local fields already carry the chosen
-// timezone offset, so format them without re-interpreting in browser tz.
-export function formatLocalDateTime(iso: string): string {
+// F03: times must render in the trip timezone the user selected
+// (plan.departure_timezone), never in the viewer's device timezone.
+// An ISO offset only identifies the instant; it does not choose the
+// display zone, so `timeZone` is passed explicitly to Intl here and
+// every caller must supply the plan's timezone. Internal instants
+// stay UTC; only display is localized.
+export function formatLocalDateTime(iso: string, timeZone: string): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso
   return date.toLocaleString(undefined, {
@@ -53,15 +57,17 @@ export function formatLocalDateTime(iso: string): string {
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
+    timeZone,
   })
 }
 
-export function formatLocalTime(iso: string): string {
+export function formatLocalTime(iso: string, timeZone: string): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso
   return date.toLocaleTimeString(undefined, {
     hour: 'numeric',
     minute: '2-digit',
+    timeZone,
   })
 }
 

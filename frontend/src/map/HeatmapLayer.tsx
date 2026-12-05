@@ -15,9 +15,13 @@ export type HeatmapMetric = 'risk' | 'wind' | 'rain' | 'snow'
  *
  * Intensity is normalized against the official risk thresholds:
  * wind 55 mph, rain 1.0 in/hr, snow 3.0 in/hr, risk score 4 (No Travel).
- * Points with unknown weather are skipped (never drawn as zero).
- * The visual blend between points is an estimate limited to the trip
- * corridors where checkpoints exist; it is not a full-area forecast.
+ * F11: Unknown points (no forecast for the displayed hour) are drawn
+ * as distinct gray ringed markers, never skipped — previously both
+ * Unknown and Low (intensity 0) rendered as nothing, so missing data
+ * looked exactly like calm weather. Low now draws at the low end of
+ * the color scale. The visual blend between points is an estimate
+ * limited to the trip corridors where checkpoints exist; it is not a
+ * full-area forecast.
  */
 function intensity(point: ForecastPoint, metric: HeatmapMetric): number | null {
   if (metric === 'risk') {
@@ -96,7 +100,6 @@ class HeatmapCanvasLayer extends L.Layer {
     const radius = 46
     for (const point of this.points) {
       const value = intensity(point, this.metric)
-      if (value === null || value <= 0) continue
       const pixel = map.latLngToContainerPoint([point.lat, point.lon])
       if (
         pixel.x < -radius || pixel.y < -radius ||
@@ -104,6 +107,25 @@ class HeatmapCanvasLayer extends L.Layer {
       ) {
         continue
       }
+      if (value === null) {
+        // F11: Unknown — gray disc with a ring and "?" so missing
+        // forecast data can never be mistaken for Low risk.
+        ctx.beginPath()
+        ctx.arc(pixel.x, pixel.y, 12, 0, Math.PI * 2)
+        ctx.fillStyle = 'rgba(107, 114, 128, 0.45)'
+        ctx.fill()
+        ctx.lineWidth = 2
+        ctx.strokeStyle = 'rgba(55, 65, 81, 0.9)'
+        ctx.stroke()
+        ctx.fillStyle = '#111827'
+        ctx.font = 'bold 13px sans-serif'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText('?', pixel.x, pixel.y + 1)
+        continue
+      }
+      // Known values, including 0 (Low / calm), draw at their scale
+      // position so a calm corridor is visibly different from no data.
       const gradient = ctx.createRadialGradient(
         pixel.x, pixel.y, 0, pixel.x, pixel.y, radius,
       )

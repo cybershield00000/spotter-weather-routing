@@ -10,6 +10,8 @@ interface ForecastStripProps {
   onMetricChange: (metric: HeatmapMetric) => void
   showHeatmap: boolean
   onToggleHeatmap: (show: boolean) => void
+  // F03: trip timezone (plan.departure_timezone) for all displayed times.
+  timezone: string
 }
 
 const METRIC_LABELS: Record<HeatmapMetric, string> = {
@@ -40,9 +42,22 @@ export default function ForecastStrip({
   onMetricChange,
   showHeatmap,
   onToggleHeatmap,
+  timezone,
 }: ForecastStripProps) {
   const frame = frames[frameIndex]
   const legend = METRIC_LEGEND[metric]
+  // F11: coverage of the displayed hour, labeled separately from the
+  // arrival-time (ETA) coverage shown with the route results.
+  const frameCoverage = frame?.coverage
+  const frameCoveragePercent =
+    frameCoverage && frameCoverage.total > 0
+      ? Math.round((frameCoverage.known / frameCoverage.total) * 100)
+      : null
+  const frameHasNoData = frameCoverage !== undefined && frameCoverage.known === 0
+  const framePartial =
+    frameCoverage !== undefined &&
+    frameCoverage.known > 0 &&
+    frameCoverage.known < frameCoverage.total
   return (
     <section className="forecast-strip" aria-label="Weather forecast heatmap controls">
       <div className="forecast-controls">
@@ -69,10 +84,12 @@ export default function ForecastStrip({
             ))}
           </select>
         </div>
-        <div className="heatmap-legend" aria-label={`Heatmap legend: ${legend.low} to ${legend.high}`}>
+        <div className="heatmap-legend" aria-label={`Heatmap legend: ${legend.low} to ${legend.high}; gray marker means Unknown (no forecast for the displayed hour)`}>
           <span>{legend.low}</span>
           <span className="legend-gradient" aria-hidden="true" />
           <span>{legend.high}</span>
+          <span className="legend-unknown" aria-hidden="true">?</span>
+          <span>Unknown</span>
         </div>
       </div>
       <div className="forecast-slider-row">
@@ -80,7 +97,7 @@ export default function ForecastStrip({
           Forecast time:{' '}
           <strong>
             {frame
-              ? `+${frame.hour_offset}h — ${formatLocalDateTime(frame.time_local)}`
+              ? `+${frame.hour_offset}h — ${formatLocalDateTime(frame.time_local, timezone)}`
               : '—'}
           </strong>
         </label>
@@ -93,7 +110,7 @@ export default function ForecastStrip({
           value={frameIndex}
           aria-valuetext={
             frame
-              ? `${frame.hour_offset} hours after departure reference, ${formatLocalDateTime(frame.time_local)}`
+              ? `${frame.hour_offset} hours after departure reference, ${formatLocalDateTime(frame.time_local, timezone)}`
               : undefined
           }
           onChange={(e) => onFrameChange(Number(e.target.value))}
@@ -104,6 +121,29 @@ export default function ForecastStrip({
           <span>48h</span>
         </span>
       </div>
+      {frameCoverage && (
+        <p className="frame-coverage" role="status">
+          Displayed-hour forecast coverage: {frameCoverage.known} of{' '}
+          {frameCoverage.total} checkpoints
+          {frameCoveragePercent !== null ? ` (${frameCoveragePercent}%)` : ''}.
+          This is separate from the arrival-time (ETA) coverage shown with
+          the route results.
+        </p>
+      )}
+      {frameHasNoData && (
+        <p className="frame-no-data" role="alert">
+          No forecast data for this hour — the heatmap has nothing to show
+          and every checkpoint is Unknown at this time. This does not
+          change the route recommendation, which is based on
+          arrival-time weather.
+        </p>
+      )}
+      {framePartial && (
+        <p className="frame-no-data" role="status">
+          Some checkpoints have no forecast for this hour; they appear as
+          gray &quot;?&quot; markers (Unknown — not Low risk).
+        </p>
+      )}
       <p className="forecast-note">
         Heatmap shows forecast weather at the selected hour along the trip
         corridors (interpolated between checkpoints — an estimate). The
