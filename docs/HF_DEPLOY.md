@@ -1,67 +1,54 @@
-# Deploying RouteShield on Hugging Face Spaces (no credit card)
+# Docker / Hugging Face deployment alternative
 
-Why this path: Render requires a credit card for identity
-verification before creating any service (verified 2026-12-05).
-Hugging Face Spaces' free CPU tier needs **no credit card**, and the
-repo-root `Dockerfile` runs the whole app (React frontend + Django
-API, same origin) in one container on port 7860.
+The active configuration is [Vercel](VERCEL_DEPLOY.md). This file
+describes the repository's alternative Docker path; it is not evidence
+that a current Hugging Face deployment exists. Account requirements,
+hardware availability and prices must be checked in the hosting account.
 
-## Owner steps
+The root `Dockerfile` builds React and serves its output through
+Django/WhiteNoise in one container on port 7860. It starts two
+Gunicorn workers and runs migrations before serving. Trips are not
+persisted; default SQLite and process-local caches are ephemeral.
 
-1. Create a free Hugging Face account at https://huggingface.co
-   (email or GitHub sign-up; no payment method).
-2. Go to https://huggingface.co/new-space and create a Space:
-   - **Space name:** e.g. `routeshield`
-   - **License:** MIT (or your choice)
-   - **Space SDK:** Docker
-   - **Hardware:** CPU basic (free)
-   - **Visibility:** Public (assessors must open it without login)
-3. Push this repository to the Space's git remote. The Space page
-   shows its clone URL, e.g.
-   `https://huggingface.co/spaces/<your-username>/routeshield`.
-   From a local clone of this repo:
+## Configuration if choosing this path
 
-   ```bash
-   git remote add space https://huggingface.co/spaces/<your-username>/routeshield
-   git push space main
-   ```
+1. Create or select a Docker Space with resources and visibility
+   appropriate for reviewer access.
+2. Use a separate deployment copy of this repository. The current
+   root README has **no Space metadata**. Add the Space's required
+   metadata to that copy, including `sdk: docker` and
+   `app_port: 7860`; do not assume the existing README already has it.
+3. Configure the Space's Git remote and push the intended revision.
+   Keep access tokens outside the repository.
+4. Add server secrets: `DJANGO_SECRET_KEY` and a
+   `ROUTING_API_KEY` or separate `GEOCODING_API_KEY`. The routing
+   key enables ORS HGV routes and normally also Pelias place search.
+   A separate geocoding key overrides it for search.
+5. The image defaults to `DJANGO_DEBUG=false`, allows `.hf.space`
+   and uses same-origin API calls. Configure actual allowed hosts
+   and trusted origins if using a different domain.
+6. Check the build and runtime logs, then open the URL assigned by
+   the hosting service. Do not infer the final hostname from the
+   Space name.
 
-   (Authenticate with a Hugging Face access token when prompted:
-   HF Settings → Access Tokens → create a token with write access.
-   Never commit the token.)
-4. In the Space's **Settings → Variables and secrets**, add:
-   - `DJANGO_SECRET_KEY` (secret, required) — generate a long random
-     value, e.g. `python -c "import secrets; print(secrets.token_urlsafe(50))"`.
-     Django refuses to start in production without it.
-   - `ROUTING_API_KEY` (secret, optional) — your free
-     OpenRouteService key for truck-profile routes and reliable
-     3 alternatives. Without it the app runs on the OSRM demo
-     fallback (car profile, 1–2 alternatives, honestly warned).
-   - Optionally `DJANGO_ALLOWED_HOSTS` if you use a custom domain;
-     the image already allows `.hf.space`.
-5. Wait for the build (Space page → Logs). First build takes a few
-   minutes (frontend build + Python install).
-6. Open the app at `https://<your-username>-routeshield.hf.space`
-   (HF converts the Space name to lowercase with dashes).
+The Docker runtime has multiple workers. Public Nominatim's aggregate
+application limit cannot be enforced by the per-process rate gate.
+Use keyed Pelias or an explicitly configured separately hosted
+Nominatim endpoint; the Vercel-specific public-endpoint guard does
+not cover every possible Docker host.
 
-## Verify (task 090 checklist)
+No API key guarantees three routes. Native and bounded via-point
+requests may return fewer distinct options, and OSRM fallback uses
+a car profile with no verified truck restrictions.
 
-- `curl https://<your-username>-routeshield.hf.space/api/v1/health/`
-  → `{"status":"ok"}`
-- Open the URL in a private/incognito window; header shows
-  "Backend: connected".
-- Run the Dallas→Denver demo (`docs/DEMO.md`): routes, cards,
-  checkpoint popups, heatmap, slider all work from the public URL.
-- Record the final URL in `docs/DELIVERY.md` and the tracking
-  space's "hosted" deliverable.
+## Verification
 
-## Notes
+Check the deployed source revision, health endpoint, explicit place
+search, and a complete future-dated plan. Follow [DEMO.md](DEMO.md)
+for map selection, checkpoint popups, coverage, slider and stale-result
+checks. Record the actual provider names, count and recommendation
+in [E2E_EVIDENCE.md](E2E_EVIDENCE.md), with any failed checks.
 
-- Free Spaces sleep after inactivity and wake on first request
-  (build/start can take a minute or two).
-- The database is sqlite inside the container (ephemeral) — the app
-  is stateless per request, so this is fine for the assessment.
-- The YAML block at the top of `README.md` is the Space metadata
-  (`sdk: docker`, `app_port: 7860`); keep it when pushing to HF.
-- No secrets are baked into the image; `.env` is dockerignored and
-  gitignored.
+Sleep behavior and resource limits depend on the selected hosting
+plan. The UI reports observed waiting time; a slow request alone does
+not establish its cause.

@@ -4,12 +4,15 @@ Base path: `/api/v1/`. All bodies are JSON. Errors are structured:
 `{"error": {"code": "<code>", "message": "<text>"}}` or, for validation,
 `{"error": {"code": "validation_error", "fields": {"<field>": "<msg>"}}}`.
 
-Verified against the implementation on 2026-12-05 (Phase 9).
+Contract for the implementation in this revision. Dated live checks
+are recorded separately in [test evidence](E2E_EVIDENCE.md).
 Local base URL: `http://localhost:8000`. Hosted base URL:
 `https://spotter-weather-routing-rho.vercel.app` (Vercel, same
 origin for frontend + API); locally the frontend reads the API
-base from `VITE_API_BASE_URL` at build time. No authentication is required; no API keys appear in
-requests or responses. Request bodies are capped at 1 MB
+base from `VITE_API_BASE_URL` in `frontend/.env.local` or the build
+environment. No authentication is required; provider keys are
+server-side and do not appear in browser API requests or responses.
+Request bodies are capped at 1 MiB
 (`DATA_UPLOAD_MAX_MEMORY_SIZE`).
 
 Quick calls:
@@ -34,47 +37,70 @@ Response `200`:
 
 ## GET /api/v1/geocode/?q=Dallas
 
-Candidate places for a text query (Nominatim/OpenStreetMap), so the
+Candidate places for a text query, so the
 user can pick the right city when names collide. `q` is required
 and capped at 200 characters.
 
-F07 (Nominatim public policy): the frontend searches **explicitly**
-(Enter / Search button) — never autocomplete-on-typing, which the
-public endpoint prohibits. The backend caches results per process
-and serializes upstream calls at ≥1 s intervals. Honest limit:
-cache and rate control are per-instance; multiple warm serverless
-instances do not share them, so a hard global 1 req/s guarantee
-would need a shared store or a different geocoder.
+The frontend searches on Enter or the Search button. The local/module
+default `GEOCODING_PROVIDER=auto` selects HeiGIT Pelias when
+`GEOCODING_API_KEY` or `ROUTING_API_KEY` is set, otherwise Nominatim.
+`GEOCODING_API_KEY` takes precedence. Explicit provider values are
+`ors` and `nominatim`. The Vercel entry point defaults to `ors` unless
+the project environment explicitly sets a provider; missing keys
+therefore fail visibly instead of selecting public Nominatim. Provider
+keys are sent in an upstream Authorization header. `ORS_GEOCODING_URL` defaults to
+`https://api.heigit.org/pelias/v1/search`; `NOMINATIM_URL` configures
+the optional Nominatim service. Only the server operator sets these
+URLs, not API callers.
+
+Public `nominatim.openstreetmap.org` is blocked when `VERCEL=1`:
+configure a keyed provider or a separately hosted Nominatim service.
+A Pelias failure does not silently fall back to public Nominatim.
+Local single-process Nominatim remains supported. Caching and request
+spacing are per process, not a distributed rate limiter.
 
 Response `200`:
 
 ```json
-{"query": "Dallas", "candidates": [{"name": "Dallas, Dallas County, Texas, United States", "city": "Dallas", "state": "Texas", "country": "United States", "lat": 32.7762719, "lon": -96.7968559}]}
+{"query": "Dallas", "provider": "ors-pelias", "candidates": [{"name": "Dallas, TX, USA", "city": "Dallas", "state": "Texas", "country": "United States", "lat": 32.7763, "lon": -96.7969}]}
 ```
 
 Errors: `400 validation_error` (missing/overlong `q`); `502` with
-code `provider_timeout`, `rate_limited`, or `geocoding_error` when
-the geocoding provider fails.
+code `provider_timeout`, `rate_limited`, `auth_failed`, or `geocoding_error` when
+the geocoding provider fails or its server configuration is invalid.
+Candidate labels and coordinates vary by provider and search result;
+the example illustrates the schema. `provider` is `ors-pelias` or
+`nominatim`.
 
 ## POST /api/v1/plan/
 
-Plan a trip: generate 3 routes, sample weather at checkpoints, score
-risk, and recommend the safest route.
+Plan a trip: target three distinct provider-generated routes, sample
+weather at checkpoints, score risk, and recommend an eligible route.
+The actual count may be smaller and is reported in `warnings`.
+Native alternatives are tried first; bounded via-point requests can
+supplement them. See [algorithms](ALGORITHMS.md) for candidate limits.
 
 ### Request
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `origin` | string or `{lat, lon}` | yes | Place name (geocoded by backend, max 200 chars) or explicit coordinates (lat −90…90, lon −180…180) |
-| `destination` | string or `{lat, lon}` | yes | Place name (max 200 chars) or explicit coordinates |
+| `origin` | string or `{lat, lon, name?}` | yes | Place name (geocoded by backend, max 200 chars) or explicit coordinates (lat −90…90, lon −180…180); optional `name` is a display label, string of at most 200 chars |
+| `destination` | string or `{lat, lon, name?}` | yes | Place name (max 200 chars) or explicit coordinates with the same optional-label rules |
 | `departure_at` | string (ISO 8601) | yes | Departure date/time; offset-aware or naive (see `departure_timezone`) |
 | `departure_timezone` | string (IANA name) | no | Interprets a naive `departure_at` and drives `*_local` display fields; invalid names → 400. Computation is always UTC |
 | `load_lb` | number | yes | Load weight in pounds, finite and > 0 (`NaN`/`Infinity` rejected) |
 | `sampling_interval_miles` | number | no (default 25) | One of 10, 25, 50 |
 
+Selecting a place in the frontend sends its coordinates and provider
+label, so the response and UI can retain the chosen location's name.
+The coordinates determine routing; the optional label does not trigger
+another geocoding lookup. If `name` is supplied, a non-string value
+(including `null` or an object) or more than 200 characters returns
+`400 validation_error` before any provider call.
+
 Unknown extra fields are ignored. The server never fetches
 user-supplied URLs; outbound calls go only to the fixed provider
-base URLs (see `docs/SECURITY.md`).
+base URLs configured by the server operator (see [security](SECURITY.md)).
 
 Example:
 
@@ -88,7 +114,7 @@ Example:
 }
 ```
 
-### Response `200` (final shape, implemented in Phases 3–6)
+### Response `200`
 
 | Field | Type | Notes |
 |---|---|---|
@@ -101,7 +127,8 @@ Example:
 | `load_lb` | number | Echoed load weight |
 | `sampling_interval_miles` | number | Interval used |
 | `routes` | array | Route objects (below) |
-| `recommended_route_id` | string \| null | Null when no route is safe |
+| `recommended_route_id` | string \| null | Null when no route meets the complete-weather and No Travel eligibility rules |
+| `recommendation_summary` | string | Concise decision text: first differing ranking criterion, exact tie, single returned/eligible route, or no eligible route |
 | `recommendation_reason` | string | Human-readable, data-derived |
 | `forecast_reference_time` | string | Frame-0 time: departure floored to the hour (UTC ISO 8601) |
 | `forecast_locations` | array | Checkpoint locations/metadata, sent **once** (F09): `{route_id, checkpoint_index, distance_miles, lat, lon}` in flattened route order |
@@ -109,7 +136,7 @@ Example:
 | `forecast_frames` | array | 49 hourly frames (0–48h from reference) for the heatmap slider (below) |
 | `weather_coverage` | object | `{known, total, ratio}` across all checkpoints |
 | `warnings` | array of string | e.g. fewer than 3 routes, partial coverage |
-| `data_sources` | object | Provider names used; `routing` is an **array of every routing provider actually used** (F04), `geocoding`/`weather` are strings |
+| `data_sources` | object | `routing` lists every routing provider represented in the result; `geocoding` is `ors-pelias`, `nominatim`, or `provided-coordinates` when both inputs supply coordinates; `weather` is `open-meteo` |
 
 Each route object:
 
@@ -124,7 +151,7 @@ Each route object:
 | `provider` | string | Routing provider used (`osrm` / `openrouteservice`) |
 | `vehicle_profile` | string | Vehicle model that produced this route (F04): `truck (driving-hgv)` or `car`. Car-profile routes have **no verified truck restrictions** |
 | `timing_is_estimate` | boolean | True when per-point ETAs are proportional estimates |
-| `limitations` | array of string | Provider limitations |
+| `limitations` | array of string | Provider/profile limits; via-point routes disclose use of intermediate routing points and absence of stop time |
 | `checkpoints` | array | Checkpoint objects (below) |
 | `weather_coverage` | object | `{known, total, ratio}` for this route |
 | `risk_miles` | object | Miles per level: low/moderate/high/severe/no_travel/unknown; segment = higher endpoint (D5); sums to `distance_miles` |
@@ -165,8 +192,7 @@ recommendation always uses ETA-matched checkpoint risk, never
 slider-hour risk.
 
 Response byte budget (F09): the compact-JSON response is enforced
-to ≤ 4,000,000 bytes (`PLAN_MAX_RESPONSE_BYTES`), safely under
-Vercel's 4.5 MB non-streaming limit. The audit scenarios
+to ≤ 4,000,000 bytes (`PLAN_MAX_RESPONSE_BYTES`). The earlier audit scenarios
 (3×1000 mi @10 mi = 303 checkpoints; 1×2500 mi @10 mi = 251)
 serialize to ~0.52 MB / ~0.43 MB after normalization (previously
 5.69 MB / 4.73 MB). Exceeding the budget returns an explicit
@@ -184,65 +210,20 @@ Deadline (F08): one 50 s monotonic budget (`PLAN_DEADLINE_SECONDS`,
 `Retry-After` (seconds or HTTP-date) is never shortened; when it
 exceeds the remaining budget the error carries
 `retry_after_seconds` instead of retrying early. Each provider
-attempt also has a total transport deadline covering connect,
-response headers and compressed body download (watchdog socket
-shutdown + explicit decompression, T1/D23), and the plan
-pipeline checks the budget
+attempt has a watchdog deadline for registered sockets, including
+response headers and compressed body download, plus explicit
+decompression (T1/D23). DNS and connect/TLS setup before socket
+registration are not fully controlled by that watchdog; see
+[limitations](LIMITATIONS.md). The plan pipeline checks the budget
 between stages and before serialization — exhaustion there
 returns 504 `deadline_exceeded`. Weather batches are
 partial-success (F10): a failed batch makes only its locations
 Unknown, with an accurate warning.
 
-Trimmed response excerpt (geometry/checkpoints/frames elided;
-values from the verified Dallas→Denver live run shape):
-
-```json
-{
-  "request_id": "9f2c…",
-  "origin": {"name": "Dallas, Dallas County, Texas, United States", "lat": 32.7762719, "lon": -96.7968559},
-  "destination": {"name": "Denver, Colorado, United States", "lat": 39.7392364, "lon": -104.984862},
-  "departure_at": "2026-12-06T14:00:00+00:00",
-  "departure_at_local": "2026-12-06T08:00:00-06:00",
-  "departure_timezone": "America/Chicago",
-  "load_lb": 20000,
-  "sampling_interval_miles": 50,
-  "routes": [{
-    "id": "route-1",
-    "geometry": [[32.7767, -96.797], "…"],
-    "distance_miles": 795.12,
-    "duration_seconds": 51480.0,
-    "eta": "2026-12-07T04:18:00+00:00",
-    "eta_local": "2026-12-06T22:18:00-06:00",
-    "provider": "osrm",
-    "vehicle_profile": "car",
-    "timing_is_estimate": true,
-    "limitations": ["OSRM public demo: car profile only; …"],
-    "checkpoints": [{
-      "distance_miles": 0.0, "lat": 32.7767, "lon": -96.797,
-      "eta": "2026-12-06T14:00:00+00:00", "eta_local": "2026-12-06T08:00:00-06:00",
-      "weather": {"wind_mph": 12.05, "wind_gusts_mph": 23.4, "rain_in_hr": 0.0, "snow_in_hr": 0.0, "weather_code": 2},
-      "weather_unknown": false,
-      "risk": {"level": "low", "score": 0, "reasons": ["Wind 12.05 mph is Low.", "…"]}
-    }],
-    "weather_coverage": {"known": 17, "total": 17, "ratio": 1.0},
-    "risk_miles": {"low": 795.12, "moderate": 0.0, "high": 0.0, "severe": 0.0, "no_travel": 0.0, "unknown": 0.0},
-    "average_risk": 0.19,
-    "average_risk_known_miles": 795.12,
-    "average_risk_coverage_ratio": 1.0,
-    "eligible": true,
-    "eligibility_reasons": []
-  }],
-  "recommended_route_id": "route-2",
-  "recommendation_reason": "Route route-2 is recommended: 0.00 severe miles, …",
-  "forecast_reference_time": "2026-12-06T14:00:00+00:00",
-  "forecast_locations": [{"route_id": "route-1", "checkpoint_index": 0, "distance_miles": 0.0, "lat": 32.7767, "lon": -96.797}],
-  "forecast_value_fields": ["wind_mph", "wind_gusts_mph", "rain_in_hr", "snow_in_hr", "weather_code", "risk_score"],
-  "forecast_frames": [{"hour_offset": 0, "time": "…", "time_local": "…", "coverage": {"known": 36, "total": 36, "ratio": 1.0}, "values": [[12.05, 23.4, 0.0, 0.0, 2, 0]]}],
-  "weather_coverage": {"known": 36, "total": 36, "ratio": 1.0},
-  "warnings": ["Routing provider returned 2 distinct route(s); 3 requested. …"],
-  "data_sources": {"routing": ["osrm"], "geocoding": "nominatim", "weather": "open-meteo"}
-}
-```
+The response tables describe the current schema. Complete pipeline
+fixtures live in `backend/tests/test_planning.py`; live response
+observations belong in [test evidence](E2E_EVIDENCE.md) with their
+revision and inputs, because forecasts and route counts change.
 
 Recommendation (Phase 6): eligible routes are ranked
 lexicographically — fewest Severe miles, then fewest High miles,
@@ -275,25 +256,18 @@ for validation). Stack traces are never returned.
 | 502 | `provider_timeout` | Routing/geocoding provider timed out, or the 50 s request deadline was exhausted during a provider call (F08) |
 | 504 | `deadline_exceeded` | The 50 s request budget was exhausted between pipeline stages / before serialization (R2) |
 | 502 | `rate_limited` | Provider rate limit; includes `retry_after_seconds` when the provider's `Retry-After` exceeded the remaining budget (never retried early, F08) |
-| 502 | `auth_failed` | Routing provider rejected the API key (401/403) |
+| 502 | `auth_failed` | Routing or geocoding provider rejected the API key (401/403) |
 | 502 | `provider_error` | Other routing provider failure (bad response, unreachable) |
-| 502 | `geocoding_error` | Other geocoding provider failure (bad response, unreachable) |
+| 502 | `geocoding_error` | Other geocoding provider failure or invalid/missing geocoding configuration |
 | 500 | `internal_error` | Unexpected server error (includes `request_id` for log correlation; no details or payload leaked) |
 
 Incomplete forecast is deliberately NOT an HTTP error: the plan
 request succeeds with Unknown checkpoints, coverage reporting, and
 the affected routes marked ineligible (D4).
 
-Status (verified Phase 9, 2026-12-05): `POST /api/v1/plan/` runs
-the full pipeline — geocode, real routes (OSRM demo by default;
-OpenRouteService `driving-hgv` when `ROUTING_API_KEY` is set),
-checkpoint sampling every 10/25/50 miles with ETAs, ETA-matched
-Open-Meteo weather plus 49 forecast frames, pure-function risk
-scoring (official thresholds + load rules), and lexicographic
-recommendation. Routes and weather are never fabricated: provider
-shortfalls and missing forecasts surface as warnings and Unknown
-checkpoints. Per-point ETAs are estimated proportionally to
-distance (`timing_is_estimate: true`). Live end-to-end evidence:
-docs/E2E_EVIDENCE.md. Algorithms: docs/ALGORITHMS.md. Production
-behavior (CORS, HTTPS, cold starts): docs/SECURITY.md, README
-"Deployment".
+The planning pipeline uses real routing and weather services. Provider
+shortfalls and missing forecast hours appear as warnings and Unknown
+checkpoints. Per-point ETAs are proportional estimates from route
+distance and duration (`timing_is_estimate: true`). See
+[algorithms](ALGORITHMS.md), [live evidence](E2E_EVIDENCE.md) and
+[deployment configuration](VERCEL_DEPLOY.md) for their respective scope.

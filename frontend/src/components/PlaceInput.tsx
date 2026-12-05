@@ -141,7 +141,11 @@ export default function PlaceInput({
   function handleSelect(candidate: GeocodeCandidate) {
     // F13: selection invalidates any other in-flight search.
     invalidateSearch()
-    onChange(candidate.name, { lat: candidate.lat, lon: candidate.lon })
+    onChange(candidate.name, {
+      lat: candidate.lat,
+      lon: candidate.lon,
+      name: candidate.name,
+    })
     setCandidates([])
     setOpen(false)
     // R5: 'selected' — the empty-result message must not appear

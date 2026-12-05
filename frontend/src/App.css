@@ -1,10 +1,5 @@
-/* RouteShield layout & components (tasks 061-062, 068, 071-073).
-   Desktop: top bar + side panel + large map + forecast strip.
-   Mobile (< 860px): single column, panel stacks above the map,
-   no horizontal scroll (task 072).
-   F13: on desktop the app area is bounded to the viewport height;
-   the sidebar scrolls independently and the map + forecast strip
-   keep a stable, usable size instead of stretching the page. */
+/* Desktop keeps the map inside the viewport while the side panel
+   scrolls. Narrow layouts stack the panel and map vertically. */
 
 .app {
   display: flex;
@@ -113,6 +108,7 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
 }
 
 .map-area {
@@ -125,11 +121,7 @@
 
 .route-map {
   flex: 1;
-  /* No min-height here: the desktop block above sets min-height: 0
-     so the map can shrink inside the bounded 100svh layout. A
-     base 320px rule placed after that block silently overrode it
-     (re-audit secondary finding); the 320px floor now lives in
-     the mobile media query below. */
+  /* The height floor is mobile-only so desktop can shrink below it. */
   width: 100%;
   z-index: 0;
 }
@@ -161,6 +153,66 @@
 }
 
 /* ---------- Trip form ---------- */
+.trip-summary {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.trip-summary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.trip-summary-label,
+.trip-summary-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.trip-summary-route {
+  font-size: 14px;
+  font-weight: 600;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+.trip-summary-meta {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+.trip-edit-button {
+  border: none;
+  border-radius: 5px;
+  padding: 8px 10px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex: none;
+}
+
+.trip-summary + #trip-input-fields:not([hidden]) {
+  margin-top: 12px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .trip-form {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -183,6 +235,7 @@
   border: none;
   padding: 0;
   margin: 0;
+  min-width: 0;
 }
 
 .field label,
@@ -201,6 +254,7 @@
   border-radius: 6px;
   background: var(--surface);
   width: 100%;
+  min-width: 0;
 }
 
 .field input[aria-invalid='true'] {
@@ -209,7 +263,7 @@
 
 .field-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -225,6 +279,7 @@
 
 .interval-options {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -357,17 +412,32 @@
   color: var(--error);
 }
 
-.partial-data {
-  background: var(--warning-bg);
-  border: 1px solid var(--warning-border);
+.plan-notes {
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 12px 14px;
-  font-size: 14px;
+  font-size: 13px;
+  color: var(--text-muted);
 }
 
-.partial-data ul {
+.plan-notes summary {
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.plan-notes p {
+  margin-top: 10px;
+}
+
+.plan-notes ul {
   margin: 8px 0 0;
   padding-left: 18px;
+}
+
+.plan-notes li + li {
+  margin-top: 6px;
 }
 
 /* F12: previous-result labeling (sidebar banner + map chip + popups). */
@@ -408,9 +478,14 @@
 }
 
 /* ---------- Route cards ---------- */
+.route-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .route-cards h2 {
   font-size: 16px;
-  margin-bottom: 8px;
 }
 
 .recommendation-reason {
@@ -419,7 +494,6 @@
   border-radius: 4px;
   padding: 10px 12px;
   font-size: 14px;
-  margin-bottom: 12px;
 }
 
 .recommendation-reason.no-safe-route {
@@ -508,6 +582,10 @@
   color: var(--text-muted);
 }
 
+.route-provenance > span {
+  overflow-wrap: anywhere;
+}
+
 .route-stats strong,
 .route-meta strong,
 .route-provenance strong {
@@ -521,18 +599,43 @@
 }
 
 .recommendation-summary {
+  border-left: 4px solid var(--primary);
+  background: var(--primary-soft);
+  border-radius: 4px;
+  padding: 10px 12px;
   font-size: 14px;
+}
+
+.recommendation-title {
+  margin-bottom: 6px;
+}
+
+.result-coverage {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.result-coverage.incomplete {
+  color: #92400e;
 }
 
 .route-disclosure {
   font-size: 13px;
-  color: var(--text-muted);
+  color: #78350f;
+  background: var(--warning-bg);
+  border-left: 3px solid var(--warning-border);
+  border-radius: 4px;
+  padding: 8px 10px;
 }
 
 .recommendation-details summary {
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
+}
+
+.recommendation-details[open] summary {
+  margin-bottom: 8px;
 }
 
 .route-ineligible-reasons {
@@ -587,7 +690,7 @@
 .checkpoint-popup dl {
   margin: 8px 0;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(3.5rem, 0.45fr) minmax(0, 1fr);
   gap: 4px 12px;
 }
 
@@ -604,6 +707,11 @@
 .checkpoint-popup dd {
   margin: 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.leaflet-popup-content {
+  max-width: calc(100vw - 80px);
 }
 
 .popup-reasons {
@@ -654,10 +762,13 @@
   font-size: 12px;
   color: var(--text-muted);
   margin-left: auto;
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 
 .legend-gradient {
   width: 140px;
+  max-width: 100%;
   height: 10px;
   border-radius: 5px;
   background: linear-gradient(
@@ -701,7 +812,6 @@
 .timezone-label {
   font-size: 12px;
   color: var(--text-muted);
-  margin: 2px 0 8px;
 }
 
 /* F11: per-frame coverage + missing-forecast messages. */
@@ -764,5 +874,30 @@
 
   .heatmap-legend {
     margin-left: 0;
+  }
+}
+
+@media (max-width: 500px) {
+  .topbar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 16px;
+  }
+
+  .backend-status {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .field-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .legend-gradient {
+    width: clamp(64px, 22vw, 110px);
+  }
+
+  .forecast-controls .inline-field {
+    flex-wrap: wrap;
   }
 }

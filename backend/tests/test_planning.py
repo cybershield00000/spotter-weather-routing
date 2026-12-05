@@ -121,14 +121,16 @@ def test_plan_full_shape_and_recommendation(client):
     route_b = _straight_route('route-2', duration=5400.0, lat=1.0)
     # 12 checkpoints total (6 per route), all calm 10 mph wind.
     payloads = [_hourly_payload(datetime(2026, 12, 5, 0, 0))] * 12
-    response = _plan_with_weather(client, [route_a, route_b], payloads)
+    payload = dict(PAYLOAD, origin={**PAYLOAD['origin'], 'name': 'Selected origin'})
+    response = _plan_with_weather(client, [route_a, route_b], payloads, payload=payload)
     assert response.status_code == 200
     body = response.json()
 
     for key in (
         'request_id', 'origin', 'destination', 'departure_at', 'load_lb',
         'sampling_interval_miles', 'routes', 'recommended_route_id',
-        'recommendation_reason', 'forecast_reference_time', 'forecast_frames',
+        'recommendation_reason', 'recommendation_summary',
+        'forecast_reference_time', 'forecast_frames',
         'warnings', 'data_sources',
     ):
         assert key in body, key
@@ -136,6 +138,9 @@ def test_plan_full_shape_and_recommendation(client):
     # Equal risk -> shortest travel time wins (lexicographic step 4).
     assert body['recommended_route_id'] == 'route-2'
     assert 'Route B is recommended' in body['recommendation_reason']
+    assert 'Route B wins on shortest travel time' in body['recommendation_summary']
+    assert body['data_sources']['geocoding'] == 'provided-coordinates'
+    assert body['origin']['name'] == 'Selected origin'
 
     route = body['routes'][0]
     assert route['risk_miles']['low'] == pytest.approx(110.0)
@@ -154,6 +159,16 @@ def test_plan_full_shape_and_recommendation(client):
     # F09: compact frame values; last element is the risk score (0 = Low).
     assert body['forecast_frames'][0]['values'][0][5] == 0
     assert body['forecast_value_fields'][-1] == 'risk_score'
+
+
+@pytest.mark.parametrize('name', [None, {'invalid': 'label'}, 'x' * 201])
+def test_invalid_coordinate_label_is_rejected_before_provider_calls(client, name):
+    payload = dict(PAYLOAD, origin={**PAYLOAD['origin'], 'name': name})
+    with patch('planner.services.planning.get_routes') as routing:
+        response = client.post('/api/v1/plan/', payload, format='json')
+    assert response.status_code == 400
+    assert 'name must be a string' in response.json()['error']['fields']['origin']
+    routing.assert_not_called()
 
 
 def test_plan_load_rule_flows_through_api(client):

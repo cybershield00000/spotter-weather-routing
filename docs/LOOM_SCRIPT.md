@@ -1,190 +1,147 @@
-# Loom Walkthrough Script — RouteShield (5–10 minutes)
+# Loom walkthrough outline — RouteShield
 
-Recording is done by the project owner in their own voice; this
-script is the guide. Target ~8 minutes. Speak naturally — the
-sentences below are prompts, not a teleprompter. Record at 1080p,
-browser at 100% zoom, notifications off. Open the hosted app a
-couple of minutes before recording so the first request after idle
-is not part of the take. Status: script ready, recording pending.
+**Deliverable:** a 5–10 minute recording in the project owner's own
+voice. This outline targets about 8 minutes. It is preparation material;
+the recording and accessible Loom link remain pending until completed.
 
-Suggested title: "RouteShield — Weather-Aware Truck Routing
-(Spotter Full Stack Assessment)".
+Suggested title: **RouteShield — Weather-Aware Truck Routing**.
 
----
+Use the deployed revision and its corresponding CI run. Run the main
+scenario once before recording so the explanation matches the actual
+route count, coverage and result. Speak from the displayed data rather
+than memorizing a predetermined outcome.
 
-## 00:00–00:45 — Problem and introduction
+## 0:00–0:40 — Problem
 
-> "Hi, I'm [name], and this is RouteShield, my submission for the
-> Spotter Full Stack Developer assessment. The problem is simple:
-> the shortest route is not always the safest route. A truck
-> driver — especially with a heavy load — needs to avoid dangerous
-> wind, rain, and snow along the way. RouteShield compares real
-> route options against the weather forecast at the moment the
-> truck would actually arrive at each point, scores the risk with
-> Spotter's official thresholds, and recommends the safest route."
+Show the application and introduce its purpose: compare truck journeys
+using forecast weather at estimated checkpoint arrival times, cargo
+weight and the assessment's risk rules.
 
-Show: the app's initial screen (empty map + form).
+Explain that the preferred route depends on weather along the journey,
+not distance alone. Use the assessment's weather-comparison scope;
+the application does not certify every physical or legal truck restriction.
 
-## 00:45–02:30 — Live application demonstration
+## 0:40–2:20 — Plan and compare
 
-Use Scenario A from `docs/DEMO.md` (Dallas, TX → Denver, CO).
+Use Scenario A in [DEMO.md](DEMO.md), or a trip you have just checked.
 
-> "Let me plan a trip. Origin Dallas, Texas — I press Search and
-> pick the right Dallas from the candidates with state and country
-> (search is explicit, not autocomplete, to respect the geocoder's
-> usage policy). Destination Denver, Colorado. Departure tomorrow
-> at 8 AM Central, load 20,000 pounds, checkpoints every 50 miles.
-> Find Safest Route."
+1. Search for each place explicitly and choose the correct city/state.
+2. Set a valid future departure, the trip timezone, load and interval.
+3. Submit the plan and show the actual result.
 
-While it loads:
-> "The backend is geocoding both cities, fetching real routes,
-> sampling checkpoints along each route, and matching the forecast
-> to my arrival time at every checkpoint."
+Narration prompts:
 
-Show: route cards appearing; point at the Recommended badge.
+- How many distinct routes returned?
+- What proportion of checkpoints has usable arrival-time weather?
+- Which routes are eligible for recommendation?
+- What provider and vehicle profile does each route use?
+- What is the first ranking criterion that distinguishes the winner?
 
-**Narrate the actual result — pick the branch that matches what
-is on screen (read the real numbers aloud; do not assume them):**
+Choose wording that matches the data:
 
-- State the actual route count first: "We got [N] real route(s)
-  back." If fewer than three: "The routing provider's alternatives
-  are best-effort — the app shows the actual count and warns
-  instead of inventing routes."
-- State coverage: "Arrival-time weather coverage is [X]% ([known]
-  of [total] checkpoints)." If incomplete: "Routes with missing
-  weather are marked Unknown and are not eligible — missing data
-  is never treated as safe."
-- Name the first ranking field that differs between the winner
-  and the runner-up (the app's "Why this recommendation?" panel
-  computes it): e.g. "All eligible routes tie on Severe miles,
-  High miles and average risk, so the tie-break is shortest travel
-  time — Route A wins at [duration] versus [duration]." Or, when
-  risk decides: "Route [X] wins on fewest Severe miles ([value]
-  versus [value]) — the official order checks Severe miles first,
-  then High miles, then average risk, then travel time."
-- If only one route exists: "Only one route came back for this
-  input, so there is no alternative-route comparison to make here;
-  the app says so explicitly."
-- Point at the winning card's provider/profile line: "Each card
-  labels its provider and vehicle profile — [truck (driving-hgv) /
-  car] — and car-profile routes carry a disclosure that truck
-  restrictions were not verified for them."
+- **Risk decides:** name the differing metric and actual values.
+- **Risk ties:** explain that travel time breaks the tie.
+- **Only one eligible route:** explain why the others are ineligible.
+- **Only one returned route:** acknowledge that an alternative-route
+  comparison is unavailable for this input.
+- **No eligible route:** show the missing-weather or No Travel reasons.
 
-## 02:30–04:00 — Weather and route analysis
+If route details identify a candidate routed through an intermediate
+point, explain that it is a provider-computed detour option. Read the
+actual provenance and limitations from the card.
 
-> "On the map, each route has its own identity color. The
-> checkpoint markers are colored by risk level, and risk is always
-> labeled in text too, not just color. Let me click a checkpoint:
-> arrival time, distance along the route, wind, rain, snow, my
-> load, the risk level — and the exact reasons, generated from the
-> rules that actually fired."
+## 2:20–3:40 — Map and forecast
 
-> "This is the weather heatmap along the trip corridors, and the
-> 0-to-48-hour slider. All 49 hourly frames were loaded with the
-> plan, so dragging the slider is instant and makes no new API
-> calls. Important detail: the slider shows the forecast for the
-> displayed hour — coverage for that hour is reported separately —
-> while the recommendation is based on arrival-time (ETA) weather
-> at each checkpoint and does not change when I drag. Unknown
-> points show as gray markers with a question mark, not as Low.
-> The heatmap blends between checkpoints, so it's an estimate
-> along the corridors, and the UI says that."
+Select a different route and click a checkpoint. Identify the route,
+arrival time, weather, cargo weight and the rule explaining its risk.
+At a shared endpoint, confirm the popup belongs to the selected route.
 
-Show: slider drag, metric switch (risk → wind), legend.
+Move the slider to another hour and to +48 hours. Explain:
 
-## 04:00–05:30 — Risk and recommendation engine
+- The frame shows forecast weather at one displayed hour.
+- The route recommendation uses a different time at each checkpoint:
+  its estimated arrival time.
+- The response already includes 49 hourly frames, so slider changes
+  do not require another planning request.
+- Gray question marks represent Unknown values.
+- Displayed-hour coverage and arrival-time coverage are separate.
+- The blended layer is a corridor visualization of sampled forecasts,
+  not a full-area weather measurement.
 
-> "The risk engine implements Spotter's thresholds exactly: wind,
-> rain, and snow bands, plus the load rules — over 30,000 pounds in
-> 45-to-55 mile-per-hour wind means No Travel; over 40,000 pounds
-> in 35-to-45 wind means Severe. Strictly greater-than, no rounding
-> before classification. A checkpoint's risk is the maximum of its
-> factors, so one severe factor is never hidden by good weather
-> elsewhere."
+## 3:40–5:00 — Risk rules and decisions
 
-> "Routes are compared with the official lexicographic order:
-> fewest Severe miles, then fewest High miles, then lowest average
-> risk, then shortest travel time. Two safety policies I documented
-> as decisions: a route containing a No Travel checkpoint is never
-> recommended as safe, and missing weather data means Unknown —
-> never treated as Low — and also makes the route ineligible. If
-> nothing is safe, the app says postpone or replan instead of
-> recommending the least-bad route."
+Open `backend/planner/risk/engine.py` or the algorithm document.
 
-> "Segment risk uses the higher of its two endpoint checkpoints,
-> and average risk is weighted by miles over known data only, so a
-> partial average is never presented as a full-route average."
+Explain the maximum-of-factors rule, the strict greater-than cargo
+thresholds, and the sustained-wind ranges. At exactly 30,000 or
+40,000 lb, the corresponding “greater than” rule does not fire.
+No rounding occurs before classification.
 
-## 05:30–07:00 — Architecture and code structure
+Explain the ranking order: Severe miles, High miles, average risk,
+then travel time. Explain the documented eligibility decisions:
+a No Travel checkpoint or incomplete weather makes a route ineligible.
 
-Show: repo tree (GitHub or editor), `docs/ARCHITECTURE.md` flow.
+Point out the implementation interpretation of the written rain/snow
+boundaries and the higher-endpoint segment rule. Those decisions are
+documented choices, not additional requirements supplied by Spotter.
 
-> "The backend is Django 5.2 with Django REST Framework. The
-> planning pipeline is: validate, geocode, route, sample
-> checkpoints, compute ETAs, fetch weather, score risk, rank,
-> respond. All risk logic lives in one pure-Python module with the
-> thresholds in a single place — the frontend never computes risk,
-> it only renders backend results. Providers are normalized at the
-> boundary: OSRM by default with no key, OpenRouteService truck
-> profile when a key is configured, Open-Meteo for weather,
-> Nominatim for geocoding. Swapping a provider doesn't touch the
-> risk engine."
+## 5:00–6:10 — Architecture
 
-> "The frontend is React 19 and TypeScript with Leaflet. The map
-> is created once and layers update in place, which keeps the
-> slider smooth. Every engineering decision — boundary
-> interpretation, missing-data policy, provider choices — is
-> logged in docs/DECISIONS.md with the reasoning."
+Show the repository structure and trace one plan:
 
-## 07:00–08:00 — Testing and deployment
+Input validation → place resolution → route candidates → checkpoint
+sampling and ETAs → forecast matching → risk and ranking → JSON response.
 
-Show: terminal test run (or CI green check), `docs/E2E_EVIDENCE.md`.
+The risk functions are pure Python. The orchestration performs I/O and
+depends on changing provider data. React renders the returned decisions.
 
-> "The backend has 268 pytest tests: every official threshold
-> boundary, checkpoint sampling, timezone and DST handling,
-> ranking tie-breaks, provider failures like timeouts and rate
-> limits, plus regressions from two independent audits. Ruff,
-> TypeScript, frontend node and component tests, and the
-> production build are green in CI. I verified the full pipeline
-> live against the real providers — the evidence file shows the
-> actual runs."
+Show the active deployment files: `vercel.json` and `api/index.py`.
+The React build and Django API share an origin; credentials stay on the
+server. Use the provider configuration actually enabled in the deployed
+revision when naming the geocoding service.
 
-> "The app is deployed live on Vercel's free Hobby plan: the
-> Django backend runs as a serverless function and the React
-> frontend is served from the same origin. `manage.py check
-> --deploy` is clean, secrets live only in environment variables,
-> and the repository history was scanned for leaked keys — clean."
+## 6:10–7:10 — Evidence and reliability
 
-(Show the live URL: https://spotter-weather-routing-rho.vercel.app
-— it is deployed and verified.)
+Show the CI result for the exact revision being demonstrated. State its
+actual test counts if useful; read them from that run.
 
-## 08:00–09:00 — Limitations and conclusion
+Highlight two meaningful tests, for example a risk boundary and a
+previously failing route/transport case. Explain why they test behavior
+rather than just whether a function returns something.
 
-> "Known limitations, all documented: the OpenRouteService truck
-> profile is configured in production, but its alternatives are
-> capped at about 100 km, so long trips combine one truck route
-> with OSRM options and say so; per-point ETAs are proportional estimates and are
-> flagged as such; the heatmap is a corridor estimate; free
-> hosting has cold starts. I prioritized correctness and honesty
-> over extra features: no fabricated routes, no fake weather, no
-> silent data reduction."
+Separate the evidence:
 
-> "RouteShield does what the assessment asks: three route options
-> when the provider returns them, weather sampled at arrival
-> times, official risk and load rules, a lexicographic
-> recommendation, and an interactive map with a 48-hour heatmap.
-> The code, tests, and full documentation are in the GitHub repo
-> linked in my submission. Thanks for watching — I'm happy to walk
-> through any part of the code in the interview."
+- Unit/component tests use deterministic fixtures and may mock Leaflet.
+- Independent desktop checks exercise the real rendered map.
+- A phone check is only claimed after it has actually been performed.
+- Recorded historical checks are tied to their original revision.
 
----
+Use first-person verification claims only for checks you personally ran
+and can explain. Otherwise describe the recorded review or CI evidence
+with its source and date.
+
+## 7:10–8:10 — Limits and delivery
+
+Summarize the limits that affect a decision: provider-dependent
+alternatives, any car-profile routes, proportional ETAs, hourly
+forecasts and gaps between sampled checkpoints.
+
+If fewer than three distinct routes remain available in some cases,
+state that as a limitation against the assessment's three-route target.
+Show how the application reports it.
+
+Finish with the repository and hosted URL. Confirm that the final
+submission includes the real Loom link and repository access for the
+reviewers. Avoid reading a claim of complete delivery while either is
+still pending.
 
 ## Recording checklist
 
-- [ ] Backend awake and "Backend: connected" visible.
-- [ ] Scenario A run once before recording (docs/DEMO.md).
-- [ ] No secrets on screen (no `.env`, no API keys, no tokens).
-- [ ] Cursor visible; click slowly enough to follow.
-- [ ] End with the GitHub repo URL visible (README page).
-- [ ] Upload to Loom, set visibility so assessors can open the
-      link without an account, paste the link into the submission.
+- [ ] Application connected; map tiles and the main scenario checked.
+- [ ] Departure/timezone and actual result reviewed before recording.
+- [ ] Demonstrated revision identified and its CI result available.
+- [ ] No secrets or private account settings visible.
+- [ ] Voice is the owner's explanation, with enough time to follow clicks.
+- [ ] Recording lasts 5–10 minutes.
+- [ ] Loom visibility and repository access allow the intended assessors in.
+- [ ] Final links and exact submitted revision recorded with the submission.

@@ -149,7 +149,10 @@ Each decision: problem, options, chosen approach, reason.
   score 0 (Low) — exactly the failure D4 forbids.
 
 ## D12. Provider resilience + checkpoint cap (Phase 6, tasks 058-059)
-- Decision: all provider HTTP goes through one retry policy
+- **Historical retry policy:** the two-second `Retry-After` cap below
+  was removed by D17. Current transport behavior is described in D17,
+  D22 and D23; the checkpoint cap remains in effect.
+- Original decision: all provider HTTP goes through one retry policy
   (`planner/http_utils.py`): at most 2 retries, only on transient
   failures (HTTP 429/500/502/503/504, timeout, connection error),
   exponential backoff, `Retry-After` respected but capped at 2 s so
@@ -168,10 +171,12 @@ Each decision: problem, options, chosen approach, reason.
   calculation correctness for speed.
 
 ## D13. Hosting: Render free tier (Phase 9, task 086) — superseded in practice
-- **Update 2026-12-05:** Render requires a credit card for identity
+- **Historical account observation, 2026-12-05:** the Render setup requested a credit card for identity
   verification before creating any service; the owner has none, and
-  Hugging Face Docker Spaces require paid PRO. Live hosting is
-  therefore **Vercel Hobby** (free, no card): Django as a Python
+  the Hugging Face setup presented a paid PRO requirement. These
+  observations do not establish universal or current pricing rules.
+  The deployment selected at that stage was **Vercel Hobby**:
+  Django as a Python
   serverless function + React static output, same origin — see
   `docs/VERCEL_DEPLOY.md`. The Render evaluation below is kept as
   history; `render.yaml` remains as an alternative path.
@@ -419,9 +424,11 @@ Each decision: problem, options, chosen approach, reason.
   Leaflet ordering — `bringToFront()` on the selected route's
   polyline and checkpoint markers in an effect on selection
   change; JSX sort is retained only for first-render order.
-  Verified by mounted component tests with mocked react-leaflet
-  layers (A→B→C→A); jsdom with mocked layers is not real Canvas
-  hit-testing, so a real-browser check is still owed.
+  Initially verified by mounted component tests with mocked
+  react-leaflet layers (A→B→C→A). A later independent desktop
+  browser review exercised real shared-endpoint clicks; see
+  `E2E_EVIDENCE.md`. The mocked tests alone do not prove Canvas
+  hit-testing.
 - Reason: the third independent review of `303b72b` proved each
   gap with a counterexample (unsampled 0.75 mi apex merged; slow
   headers 0.77 s and slow gzip 0.55 s against a 0.30 s budget;
@@ -429,6 +436,53 @@ Each decision: problem, options, chosen approach, reason.
   Each fix has regression tests that fail on `303b72b`
   (`backend/tests/test_followup_303b72b.py`,
   `frontend/tests/route-map.test.tsx`).
-- Unresolved (unchanged): aggregate Nominatim rate across
-  serverless instances is still not enforced (per-process gate
-  only, D22); no real-phone pass yet. Neither is claimed solved.
+- Remaining at this stage: aggregate Nominatim rate across
+  serverless instances was not enforced (per-process gate only,
+  D22). D24 changes the deployed provider policy rather than
+  claiming a distributed lock. A physical-phone pass remains pending.
+
+## D24. Keyed place search on Vercel
+
+The local default `GEOCODING_PROVIDER=auto` selects HeiGIT Pelias when a
+server-side `GEOCODING_API_KEY` or `ROUTING_API_KEY` is present;
+the geocoding-specific key takes precedence. The service receives
+the key in an Authorization header. The API returns the provider
+name and the same candidate schema for both supported geocoders.
+The Vercel entry point sets the default provider to `ors` unless the
+project environment explicitly overrides it. Missing credentials
+therefore return a configuration error instead of changing providers.
+
+Local single-process development can still use Nominatim without a
+key. With `VERCEL=1`, public `nominatim.openstreetmap.org` is blocked,
+including after a Pelias failure. A separately hosted Nominatim
+endpoint is an explicit operator option. The per-process cache and
+request gate remain useful traffic reductions, but do not coordinate
+multiple workers. This removes reliance on them as a global public
+Nominatim policy guarantee; provider quotas and deployment validation
+remain separate concerns.
+
+## D25. Bounded via-point route candidates
+
+Native alternatives sometimes return only one usable route. When
+the base is at least ten miles and fewer than three distinct options
+remain, try up to two offset corridors with intermediate routing
+coordinates. Each geometry and duration must come from a new real
+provider response. Prefer the HGV profile; label OSRM car fallback.
+
+The candidate phase allows at most four attempts without retries,
+four seconds per attempt and twelve seconds in total, while preserving
+twelve seconds for the rest of the plan. Accept only valid geometry,
+nearby endpoints, at most 35% extra distance and 50% extra duration,
+and a route that survives original-polyline deduplication. An optional
+candidate is also rejected when it contains an accepted route's entire
+corridor within the same geometric bound, regardless of reported
+mileage. This excludes same-road backtracking and out-and-back spurs;
+native-route deduplication is unchanged. The [algorithm](ALGORITHMS.md)
+documents offsets and snap radii. Accepted via-point routes disclose
+that stop time is not included.
+
+These limits trade candidate variety against weather-call time and
+detour size. They can improve the returned count without guaranteeing
+three routes everywhere. Dated live checks must record the actual
+result; deterministic candidate tests establish filtering and budget
+behavior, not provider availability.

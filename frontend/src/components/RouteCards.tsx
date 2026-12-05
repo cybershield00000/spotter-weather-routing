@@ -1,3 +1,4 @@
+import type { Ref } from 'react'
 import type { PlanResponse, RouteOption } from '../types/api'
 import {
   RISK_LABELS,
@@ -15,6 +16,7 @@ interface RouteCardsProps {
   onSelect: (routeId: string) => void
   // F12: result belongs to earlier inputs (see App stale banner).
   stale?: boolean
+  headingRef?: Ref<HTMLHeadingElement>
 }
 
 function RouteCard({
@@ -116,7 +118,13 @@ function RouteCard({
   )
 }
 
-export default function RouteCards({ plan, selectedRouteId, onSelect, stale = false }: RouteCardsProps) {
+export default function RouteCards({
+  plan,
+  selectedRouteId,
+  onSelect,
+  stale = false,
+  headingRef,
+}: RouteCardsProps) {
   const recommendedIndex = plan.routes.findIndex(
     (route) => route.id === plan.recommended_route_id,
   )
@@ -124,25 +132,46 @@ export default function RouteCards({ plan, selectedRouteId, onSelect, stale = fa
     (route) => route.vehicle_profile === 'car',
   )
   const hasMissingWeather = plan.routes.some(
-    (route) => route.weather_coverage.ratio < 1,
+    (route) => route.weather_coverage.known < route.weather_coverage.total,
+  )
+  const summary = plan.recommendation_summary ?? (
+    recommendedIndex < 0
+      ? 'Postpone the trip or review the route conditions before replanning.'
+      : plan.routes.length === 1
+        ? 'Only one route is available; no alternative route is available to compare.'
+        : 'See the decision details for the weather-risk and travel-time comparison.'
   )
   return (
     <section className="route-cards" aria-label="Route comparison">
-      <h2>
+      <h2 ref={headingRef} tabIndex={-1}>
         {plan.routes.length} route{plan.routes.length === 1 ? '' : 's'} found
       </h2>
       <p className="timezone-label">
         All times shown in {plan.departure_timezone}
       </p>
+      <p className={`result-coverage${hasMissingWeather ? ' incomplete' : ''}`}>
+        <strong>Arrival-time weather:</strong>{' '}
+        {plan.weather_coverage.known} of {plan.weather_coverage.total} checkpoints
+        {' '}({Math.round(plan.weather_coverage.ratio * 100)}%)
+      </p>
       {plan.recommended_route_id && recommendedIndex >= 0 ? (
-        <p className="recommendation-summary">
-          <strong>{routeLabel(recommendedIndex)}</strong> is recommended
-          {stale ? ' (previous result)' : ''}. See its card for distance,
-          duration, risk miles and coverage.
-        </p>
+        <div className="recommendation-summary">
+          <p className="recommendation-title">
+            <strong>{routeLabel(recommendedIndex)}</strong> recommended
+            {stale ? ' (previous result)' : ''}
+          </p>
+          <p>{summary}</p>
+        </div>
       ) : (
-        <p className="recommendation-reason no-safe-route" role="alert">
-          No route is safe to recommend. {plan.recommendation_reason}
+        <div className="recommendation-reason no-safe-route" role="alert">
+          <p className="recommendation-title"><strong>No route can be recommended</strong></p>
+          <p>{summary}</p>
+        </div>
+      )}
+      {plan.routes.length < 3 && (
+        <p className="route-disclosure" role="status">
+          Only {plan.routes.length} distinct route{plan.routes.length === 1 ? '' : 's'}
+          {' '}available; the three-route comparison is incomplete for this trip.
         </p>
       )}
       {hasCarProfileRoute && (
@@ -157,9 +186,9 @@ export default function RouteCards({ plan, selectedRouteId, onSelect, stale = fa
           not eligible for recommendation.
         </p>
       )}
-      {plan.recommended_route_id && (
+      {plan.recommendation_reason && (
         <details className="recommendation-details">
-          <summary>Why this recommendation?</summary>
+          <summary>Decision details</summary>
           <p className="recommendation-reason">{plan.recommendation_reason}</p>
         </details>
       )}

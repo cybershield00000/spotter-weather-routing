@@ -16,7 +16,7 @@ from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 
 from planner.http_utils import Deadline
-from planner.routing.geocoding import GeocodingError, geocode
+from planner.routing.geocoding import GeocodingError, geocode, geocoding_source
 from planner.services.planning import PlanError, plan_trip
 
 logger = logging.getLogger(__name__)
@@ -56,6 +56,7 @@ def geocode_view(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
     try:
+        provider = geocoding_source()
         candidates = geocode(query, deadline=Deadline(GEOCODE_BUDGET_SECONDS))
     except GeocodingError as exc:
         error = {'code': exc.code, 'message': str(exc)}
@@ -65,7 +66,7 @@ def geocode_view(request):
             {'error': error},
             status=status.HTTP_502_BAD_GATEWAY,
         )
-    return Response({'query': query, 'candidates': candidates})
+    return Response({'query': query, 'provider': provider, 'candidates': candidates})
 
 
 @api_view(['POST'])
