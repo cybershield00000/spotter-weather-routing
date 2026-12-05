@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "node tests/format-timezone.test.mjs && node tests/stale-plan.test.mjs && node tests/search-guard.test.mjs && node tests/heatmap-aggregate.test.mjs && vitest run",
+    "test": "node tests/format-timezone.test.mjs && node tests/stale-plan.test.mjs && node tests/search-guard.test.mjs && node tests/heatmap-aggregate.test.mjs && node tests/status-text.test.mjs && vitest run",
     "test:format": "node tests/format-timezone.test.mjs",
     "test:stale": "node tests/stale-plan.test.mjs",
     "test:search": "node tests/search-guard.test.mjs",

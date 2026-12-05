@@ -117,6 +117,15 @@ function RouteCard({
 }
 
 export default function RouteCards({ plan, selectedRouteId, onSelect, stale = false }: RouteCardsProps) {
+  const recommendedIndex = plan.routes.findIndex(
+    (route) => route.id === plan.recommended_route_id,
+  )
+  const hasCarProfileRoute = plan.routes.some(
+    (route) => route.vehicle_profile === 'car',
+  )
+  const hasMissingWeather = plan.routes.some(
+    (route) => route.weather_coverage.ratio < 1,
+  )
   return (
     <section className="route-cards" aria-label="Route comparison">
       <h2>
@@ -125,12 +134,34 @@ export default function RouteCards({ plan, selectedRouteId, onSelect, stale = fa
       <p className="timezone-label">
         All times shown in {plan.departure_timezone}
       </p>
-      {plan.recommended_route_id ? (
-        <p className="recommendation-reason">{plan.recommendation_reason}</p>
+      {plan.recommended_route_id && recommendedIndex >= 0 ? (
+        <p className="recommendation-summary">
+          <strong>{routeLabel(recommendedIndex)}</strong> is recommended
+          {stale ? ' (previous result)' : ''}. See its card for distance,
+          duration, risk miles and coverage.
+        </p>
       ) : (
         <p className="recommendation-reason no-safe-route" role="alert">
           No route is safe to recommend. {plan.recommendation_reason}
         </p>
+      )}
+      {hasCarProfileRoute && (
+        <p className="route-disclosure" role="status">
+          Includes car-profile route(s) (OSRM demo): truck restrictions
+          were not verified for those routes.
+        </p>
+      )}
+      {hasMissingWeather && (
+        <p className="route-disclosure" role="status">
+          Some routes have missing checkpoint weather (Unknown) and are
+          not eligible for recommendation.
+        </p>
+      )}
+      {plan.recommended_route_id && (
+        <details className="recommendation-details">
+          <summary>Why this recommendation?</summary>
+          <p className="recommendation-reason">{plan.recommendation_reason}</p>
+        </details>
       )}
       <div className="route-card-list">
         {plan.routes.map((route, index) => (

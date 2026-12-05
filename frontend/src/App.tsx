@@ -13,20 +13,24 @@ import {
 import { RISK_COLORS, RISK_LABELS } from './utils/format'
 import { framePoints } from './utils/forecast'
 import { isPlanStale } from './utils/stalePlan'
+import {
+  PLAN_TIMEOUT_MESSAGE,
+  backendStatusText,
+  planLoadingText,
+  type BackendStatus,
+} from './utils/statusText'
 import './App.css'
 
 type AppState = 'initial' | 'loading' | 'success' | 'empty' | 'error'
-type BackendStatus = 'checking' | 'waking' | 'ok' | 'down'
 
-// Free-tier hosting (Render) spins the backend down after 15 idle
-// minutes; waking takes about a minute (docs/DECISIONS.md D13). The
-// health check therefore retries for a while before declaring the
-// backend down, and a long plan request gets an honest timeout
-// instead of spinning forever (task 089).
+// The health check retries for a while before declaring the backend
+// down (a first request after idle can be slow), and a long plan
+// request gets an honest timeout instead of spinning forever
+// (task 089). Waiting text reports only observable state — see
+// utils/statusText.ts.
 const HEALTH_RETRY_DELAY_MS = 6000
 const HEALTH_MAX_ATTEMPTS = 6
 const PLAN_TIMEOUT_MS = 120000
-const COLD_START_HINT_SECONDS = 8
 
 function App() {
   const [state, setState] = useState<AppState>('initial')
@@ -60,7 +64,7 @@ function App() {
         .catch(() => {
           if (cancelled) return
           if (attempts < HEALTH_MAX_ATTEMPTS) {
-            setBackendStatus('waking')
+            setBackendStatus('retrying')
             timer = setTimeout(tryHealth, HEALTH_RETRY_DELAY_MS)
           } else {
             setBackendStatus('down')
@@ -76,7 +80,7 @@ function App() {
   }, [])
 
   // Elapsed-time counter while a plan request is in flight, so the
-  // waiting message can explain a likely cold start (task 089).
+  // waiting message can show observable progress (task 089).
   useEffect(() => {
     if (state !== 'loading') return
     const startedAt = Date.now()
@@ -112,10 +116,7 @@ function App() {
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         if (!timedOutRef.current) return // superseded by a newer submit
-        setErrorMessage(
-          'The request timed out after 2 minutes. On free hosting the ' +
-            'server may still be waking up — wait a moment and try again.',
-        )
+        setErrorMessage(PLAN_TIMEOUT_MESSAGE)
         setState('error')
         return
       }
@@ -174,11 +175,7 @@ function App() {
           className={`backend-status status-${backendStatus}`}
           role="status"
         >
-          {backendStatus === 'checking' && 'Backend: checking…'}
-          {backendStatus === 'waking' &&
-            'Backend: waking up (free hosting can take ~1 min)…'}
-          {backendStatus === 'ok' && 'Backend: connected'}
-          {backendStatus === 'down' && 'Backend: unreachable'}
+          {backendStatusText(backendStatus)}
         </span>
       </header>
 
@@ -192,15 +189,7 @@ function App() {
           />
           {state === 'loading' && (
             <p className="status-message" role="status">
-              Planning routes and analyzing weather along each route…
-              {loadingSeconds >= COLD_START_HINT_SECONDS && (
-                <>
-                  {' '}
-                  Still working ({loadingSeconds}s) — on free hosting the
-                  server may need up to about a minute to wake up after
-                  being idle.
-                </>
-              )}
+              {planLoadingText(loadingSeconds)}
             </p>
           )}
           {state === 'error' && (

@@ -499,7 +499,8 @@
 
 .route-stats,
 .route-risk-miles,
-.route-meta {
+.route-meta,
+.route-provenance {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 14px;
@@ -508,8 +509,30 @@
 }
 
 .route-stats strong,
-.route-meta strong {
+.route-meta strong,
+.route-provenance strong {
   color: var(--text);
+}
+
+.route-limitations {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.recommendation-summary {
+  font-size: 14px;
+}
+
+.route-disclosure {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.recommendation-details summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .route-ineligible-reasons {
