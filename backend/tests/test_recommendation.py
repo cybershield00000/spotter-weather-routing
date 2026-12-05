@@ -8,6 +8,7 @@ incomplete-data routes are ineligible.
 from planner.risk.engine import CheckpointRisk, RiskLevel
 from planner.risk.recommendation import (
     build_explanation,
+    build_recommendation_summary,
     rank_routes,
     recommend,
     summarize_route,
@@ -162,6 +163,57 @@ def test_explanation_no_routes():
     recommended_id, reason = recommend([])
     assert recommended_id is None
     assert 'No routes' in reason
+
+
+def test_no_recommendation_explains_each_routes_actual_blocker():
+    blocked = _summary('blocked', [NO_TRAVEL, LOW])
+    incomplete = _summary('missing', [None, LOW])
+    unsampled = _summary('unsampled', [])
+    recommended_id, text = recommend([blocked, incomplete, unsampled])
+    assert recommended_id is None
+    assert 'Route A is ineligible: Contains a No Travel checkpoint' in text
+    assert 'Route B is ineligible: Weather is missing for 1 of 2 checkpoints' in text
+    assert 'Route C is ineligible: No checkpoints were sampled' in text
+
+
+def test_compact_summary_compares_only_winner_and_runner_up():
+    fastest = _summary('fast', [LOW, LOW, LOW], duration=2400)
+    runner_up = _summary('slower', [LOW, LOW, LOW], duration=2880)
+    severe = _summary('different-risk', [SEVERE, SEVERE, LOW], duration=1800)
+    text = build_recommendation_summary([fastest, runner_up, severe], 'fast')
+    assert 'Route A and Route B tie on' in text
+    assert 'wins on shortest travel time' in text
+    assert 'Eligible routes tie' not in text
+    assert 'Route C' not in text
+
+
+def test_compact_summary_does_not_imply_an_alternative_for_one_route():
+    only = _summary('only', [LOW, LOW], duration=2400)
+    text = build_recommendation_summary([only], 'only')
+    assert 'Route A is the only route returned' in text
+    assert 'no alternative route is available to compare' in text
+
+
+def test_compact_summary_explains_only_eligible_route():
+    blocked = _summary('blocked', [NO_TRAVEL, LOW])
+    incomplete = _summary('missing', [None, LOW])
+    eligible = _summary('eligible', [MODERATE, MODERATE])
+    text = build_recommendation_summary([blocked, incomplete, eligible], 'eligible')
+    assert 'Route C is the only route eligible' in text
+    assert 'No Travel conditions or missing weather' in text
+
+
+def test_compact_summary_uses_lowest_for_average_risk():
+    moderate = _summary('first', [MODERATE, MODERATE, LOW])
+    low = _summary('second', [LOW, LOW, LOW])
+    text = build_recommendation_summary([moderate, low], 'second')
+    assert 'Route B wins on lowest average risk' in text
+
+
+def test_compact_summary_does_not_recommend_an_ineligible_route():
+    incomplete = _summary('missing', [None, LOW])
+    assert 'No route meets' in build_recommendation_summary([incomplete], None)
+    assert 'No route meets' in build_recommendation_summary([incomplete], 'missing')
 
 
 # --- 055 comparison model keeps all routes ---

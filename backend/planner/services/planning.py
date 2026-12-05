@@ -22,8 +22,12 @@ import uuid
 
 from planner.http_utils import Deadline, DeadlineExceededError
 from planner.risk.engine import evaluate_checkpoint
-from planner.risk.recommendation import recommend, summarize_route
-from planner.routing.geocoding import GeocodingError, resolve_place
+from planner.risk.recommendation import (
+    build_recommendation_summary,
+    recommend,
+    summarize_route,
+)
+from planner.routing.geocoding import GeocodingError, geocoding_source, resolve_place
 from planner.routing.models import parse_departure, route_to_dict
 from planner.routing.providers import NoRouteError, ProviderError, get_routes
 from planner.weather.checkpoints import checkpoint_distances, sample_checkpoints
@@ -95,6 +99,11 @@ def _validate_place(value):
             return f'Must be at most {MAX_PLACE_NAME_LENGTH} characters.'
         return None
     if isinstance(value, dict):
+        if 'name' in value and (
+            not isinstance(value['name'], str)
+            or len(value['name']) > MAX_PLACE_NAME_LENGTH
+        ):
+            return f'name must be a string of at most {MAX_PLACE_NAME_LENGTH} characters.'
         lat, lon = value.get('lat'), value.get('lon')
         if not isinstance(lat, (int, float)) or isinstance(lat, bool):
             return 'lat must be a number between -90 and 90.'
@@ -392,6 +401,9 @@ def plan_trip(data):
         'routes': route_dicts,
         'recommended_route_id': recommended_route_id,
         'recommendation_reason': recommendation_reason,
+        'recommendation_summary': build_recommendation_summary(
+            summaries, recommended_route_id
+        ),
         'forecast_reference_time': forecast_reference_time,
         # F09: locations once + compact per-frame values.
         'forecast_locations': locations,
@@ -403,7 +415,11 @@ def plan_trip(data):
             # F04: ALL routing providers actually used, in route
             # order — not just the first route's provider.
             'routing': list(dict.fromkeys(route.provider for route in routes)),
-            'geocoding': 'nominatim',
+            'geocoding': (
+                geocoding_source()
+                if isinstance(data['origin'], str) or isinstance(data['destination'], str)
+                else 'provided-coordinates'
+            ),
             'weather': 'open-meteo',
         },
     }

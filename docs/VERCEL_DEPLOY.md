@@ -1,96 +1,105 @@
-# Deploying RouteShield on Vercel (Hobby — free, no credit card)
+# Deploying RouteShield on Vercel
 
-Why this path: Render requires a credit card for identity
-verification (verified 2026-12-05), and Hugging Face Docker Spaces
-now require a paid PRO plan. Vercel's Hobby tier is free with **no
-credit card**, and one deployment serves everything from this repo:
+The configured app is [spotter-weather-routing-rho.vercel.app](https://spotter-weather-routing-rho.vercel.app).
+One Vercel project serves the static React frontend and the Django
+API. Deployment evidence is revision-specific; a successful earlier
+deployment does not establish that the current commit is deployed.
+See [delivery](DELIVERY.md) and [test evidence](E2E_EVIDENCE.md).
 
-- React frontend → static output (`frontend/dist`), CDN-served.
-- Django API → Python serverless function (`api/index.py` exposes
-  the WSGI app; `vercel.json` rewrites `/api/*` to it).
-- Same origin: the frontend is built with `VITE_API_BASE_URL=""`,
-  so it calls `/api/v1/...` on its own domain. No CORS setup needed.
+`vercel.json` builds `frontend/dist`, sets `VITE_API_BASE_URL=""`
+during the build, and rewrites `/api/*` to the WSGI entry point in
+`api/index.py`. Browser requests use the same origin. Render and
+Docker deployment files are alternatives, not the active setup.
+Account eligibility, pricing and quotas must be checked in the
+hosting account; this guide does not guarantee free operation.
 
-## Owner steps
+## Project configuration
 
-1. Create a free Vercel account at https://vercel.com — **sign up
-   with GitHub** (account `cybershield00000`). Hobby plan, no
-   payment method.
-2. Dashboard → **Add New → Project** → Import the GitHub repo
-   `cybershield00000/spotter-weather-routing` (grant Vercel access
-   to this repo if prompted).
-3. Framework preset: **Other**. The repo-root `vercel.json` already
-   sets the build command (frontend build with empty API base),
-   output directory (`frontend/dist`), and the `/api/*` rewrite —
-   leave the defaults it fills in.
-4. **Environment Variables** (Production; add to Preview too if you
-   want previews to work):
-   - `DJANGO_SECRET_KEY` (required) — generate a long random value,
-     e.g. `python -c "import secrets; print(secrets.token_urlsafe(50))"`.
-     Django refuses to start in production without it.
-   - `DJANGO_DEBUG` = `false`
-   - `DJANGO_ALLOWED_HOSTS` = `.vercel.app`
-   - `CSRF_TRUSTED_ORIGINS` = `https://*.vercel.app`
-   - `ROUTING_API_KEY` (optional) — your free OpenRouteService key
-     enables the truck (driving-hgv) profile. It does **not**
-     guarantee three alternatives: ORS caps alternative routes at
-     ~100 km route distance, so long trips return one truck route
-     supplemented by OSRM options, and the actual count varies by
-     trip (shortfalls are warned in the response). Without it the
-     app runs on the OSRM demo fallback (car profile, 1–2
-     alternatives, honestly warned). Never commit the key.
-5. Click **Deploy**. First build installs Python deps from the
-   repo-root `requirements.txt` (a full copy of
-   `backend/requirements.txt` — Vercel's Python runtime rejects
-   `-r` include lines with `PYTHON_REQUIREMENTS_PARSE_ERROR`, so the
-   root file must list every pinned package itself; keep the two
-   files in sync) and builds the frontend.
-6. Open the assigned URL, e.g.
-   `https://spotter-weather-routing.vercel.app`.
+For the existing project, deploy the intended GitHub revision and
+verify that revision in Vercel. For a new project, import
+`cybershield00000/spotter-weather-routing`, select **Other** as the
+framework preset, and keep the repository-root build configuration.
+The project needs permission to read the private repository.
 
-## Verify (task 090 checklist)
+Set these environment variables for Production and, when needed,
+Preview. Store keys in Vercel's server environment, never in a
+`VITE_` variable or Git:
 
-- `curl https://<your-project>.vercel.app/api/v1/health/`
-  → `{"status":"ok"}`
-- Open the URL in a private/incognito window; header shows
-  "Backend: connected" (first hit may cold-start for a few seconds).
-- Run the Dallas→Denver demo (`docs/DEMO.md`): routes, cards,
-  checkpoint popups, heatmap, slider all work from the public URL.
-- Record the final URL in `docs/DELIVERY.md` and the tracking
-  space's "hosted" deliverable.
+| Variable | Value / purpose |
+| --- | --- |
+| `DJANGO_SECRET_KEY` | A long random secret; production startup requires it. |
+| `DJANGO_DEBUG` | `false` |
+| `DJANGO_ALLOWED_HOSTS` | The assigned deployment hostname(s), comma separated. Add custom domains when used. |
+| `CSRF_TRUSTED_ORIGINS` | The HTTPS deployment origin(s). |
+| `ROUTING_API_KEY` | OpenRouteService key for `driving-hgv` routing; also used for Pelias place search unless overridden below. |
+| `GEOCODING_API_KEY` | Optional separate Pelias key; takes precedence over `ROUTING_API_KEY` for geocoding. |
+| `GEOCODING_PROVIDER` | The Vercel entry point defaults to `ors`, which requires a key. An explicit project setting overrides that default. |
 
-## Serverless notes / limitations
+For example, generate a secret locally with:
 
-- **Database:** the trip-planning flow is stateless. On Vercel the
-  app uses sqlite in `/tmp` (the only writable path; ephemeral per
-  instance) unless `DATABASE_URL` is set (`sqlite:///...` or
-  `postgres://...` are parsed in `settings.py`). Django admin/auth
-  data would not persist — not needed for this app.
-- **Function duration:** `vercel.json` sets `maxDuration: 60` for
-  the API function. That is this project's configuration, not a
-  universal Hobby-plan maximum — Vercel's actual limits depend on
-  runtime/plan settings (see https://vercel.com/docs/functions/limitations).
-  The app's own 50 s plan budget (D17) sits under it either way.
-  A plan request makes a few provider calls (routing + weather)
-  and normally finishes in a few seconds; very long routes with
-  many checkpoints are capped by `MAX_CHECKPOINTS_PER_ROUTE`
-  (default 500).
-- **Cold starts:** the first request after idle can take a few
-  seconds while the Python function spins up. The frontend shows
-  observable connecting/elapsed-time states with health retries
-  (it does not claim a cause for the delay).
-- **No background jobs / cron** — none are used by this app.
-- **Static admin assets** are not served on Vercel (no
-  collectstatic step); the JSON API and the React app don't need
-  them. Use the Docker/Render paths if you need Django admin.
-- Preview deployments get their own `*.vercel.app` URLs and need
-  the same env vars set for the Preview environment.
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(50))"
+```
 
-## Files
+### Place search on serverless
 
-- `vercel.json` — build/output/rewrites/function config.
-- `api/index.py` — WSGI entrypoint (`app`).
-- `requirements.txt` (root) — full copy of `backend/requirements.txt`
-  (Vercel does not accept `-r` includes; keep the two in sync).
-- `backend/config/settings.py` — `_database_config()` handles
-  `DATABASE_URL` / Vercel `/tmp` sqlite / local default.
+At least one valid Pelias key is needed for the normal Vercel setup.
+`api/index.py` sets `GEOCODING_PROVIDER=ors` only when the project
+environment has not already selected a provider. Local development
+uses `auto`: Pelias with a key, otherwise Nominatim.
+`ORS_GEOCODING_URL` defaults to
+`https://api.heigit.org/pelias/v1/search`; the key is sent in a
+server-side Authorization header. A separately hosted Nominatim
+service is an alternative: set `GEOCODING_PROVIDER=nominatim` and
+its `NOMINATIM_URL`, and follow that service's usage limits.
+
+Public `nominatim.openstreetmap.org` is blocked when `VERCEL=1`,
+even if explicitly selected. Cache and rate gates are per process,
+so they cannot enforce the public service's aggregate application
+limit across serverless instances. Pelias errors do not trigger a
+fallback to that public service. Missing provider configuration
+returns a structured geocoding error; health can still be healthy.
+
+Without `ROUTING_API_KEY`, routing uses OSRM's car profile and marks
+that limitation. A separate geocoding key can still provide place
+search. Neither provider configuration guarantees three distinct
+routes; the app tries bounded via-point candidates when native
+alternatives are insufficient and reports the actual count.
+
+## Build and verify
+
+The root `requirements.txt` mirrors `backend/requirements.txt` for
+the Python deployment. Keep the pinned package lists in sync.
+The frontend build reads its environment at build time; changing a
+`VITE_` value requires a new build. The root `.env` used for local
+Django development is not Vite's environment directory.
+
+After deployment:
+
+1. Check the Vercel deployment's source commit and build status.
+2. Open the app in a private window and check the connection status.
+3. Call `/api/v1/health/`, then `/api/v1/geocode/?q=Dallas`; the
+   latter should identify `ors-pelias` in the normal keyed setup.
+4. Run the [demo](DEMO.md) with a future departure. Check the actual
+   route count, provider/profile labels, coverage, recommendation,
+   checkpoint popups and slider. Health alone does not test providers.
+5. Record the commit, URL, inputs and observed result in the delivery
+   evidence. Check reviewer access to the private GitHub repository.
+
+## Runtime limits
+
+The planning flow is stateless. On Vercel, default SQLite storage is
+in `/tmp` and is ephemeral; the app does not use it to store trips.
+Provider caches are local to each function instance. There are no
+background jobs or shared global traffic throttle.
+
+`vercel.json` sets `maxDuration: 60` for this project's API function.
+The application has a 50-second planning budget with a two-second
+reserve and a 4,000,000-byte response cap. These are application and
+project settings, not promises about every Vercel plan. Transport
+setup has the residual limits documented in [limitations](LIMITATIONS.md).
+The frontend reports observable waiting time; it does not infer that
+a particular delay is a cold start.
+
+The React app and JSON API do not require Django admin static assets.
+This Vercel setup has no `collectstatic` step for an admin interface.

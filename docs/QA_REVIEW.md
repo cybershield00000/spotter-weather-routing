@@ -1,5 +1,10 @@
 # QA Review — Phase 8 independent review (task 080)
 
+This is a historical review with subsequent corrections. Counts and
+limitations in each correction describe that stage; current release
+checks belong in [E2E_EVIDENCE.md](E2E_EVIDENCE.md) and the submitted
+commit's CI run.
+
 Reviewed 2026-12-05 as a hiring engineer reading the code cold:
 frontend (React/TS/Leaflet) + backend test coverage for tasks 075-078.
 Severity scale: Critical / High / Medium / Low. Critical and High
@@ -19,7 +24,7 @@ findings were fixed before commit; Medium items fixed or documented.
 > see the audit-fix summary in
 > `docs/DELIVERY.md` and decisions D16–D21 in `docs/DECISIONS.md`.
 > The original text below is kept for history and should be read
-> with this correction. Current totals: **229 backend pytest
+> with this correction. Recorded totals at that stage: **229 backend pytest
 > tests**, frontend node test scripts (`npm test`), Ruff/oxlint
 > clean, production build green, CI green on main.
 >
@@ -31,7 +36,7 @@ findings were fixed before commit; Medium items fixed or documented.
 > robustness gaps. Those are fixed as R1–R6 (decision D22) with
 > regression tests that fail on `e2dcf2f`
 > (`backend/tests/test_reaudit_fixes.py`,
-> `frontend/tests/place-input.test.tsx`). Current totals: **251
+> `frontend/tests/place-input.test.tsx`). Recorded totals at that stage: **251
 > backend pytest tests**, frontend node scripts + vitest
 > component tests, Ruff/oxlint clean, production build green.
 > Still not claimed: real-phone verification, cross-instance
@@ -46,13 +51,15 @@ findings were fixed before commit; Medium items fixed or documented.
 > follow selection changes (T3). Those are fixed as T1–T3
 > (decision D23) with regression tests that fail on `303b72b`
 > (`backend/tests/test_followup_303b72b.py`,
-> `frontend/tests/route-map.test.tsx`). Current totals: **268
+> `frontend/tests/route-map.test.tsx`). Recorded totals at that stage: **267
 > backend pytest tests**, frontend node scripts + 8 vitest
 > component tests, Ruff/oxlint clean, production build green.
-> Still not claimed: real-phone verification, real-browser
-> Canvas hit-testing for T3 (component tests use mocked Leaflet
-> layers in jsdom), cross-instance geocoder rate coordination,
-> three routes on long trips.
+> The initial T3 checks mocked Leaflet in jsdom. A later independent
+> desktop review of `ed8fb6c` verified real shared-endpoint clicks
+> after A→B→C→A selection. A physical-phone pass remains pending.
+> D24 subsequently changes deployed geocoding policy; D25 adds
+> bounded via-point requests. Neither guarantees three routes for
+> every trip or unlimited provider capacity.
 
 ## Findings
 
@@ -114,7 +121,7 @@ findings were fixed before commit; Medium items fixed or documented.
   all-ineligible → no recommendation, incomplete-data ineligibility,
   data-derived explanations.
 - **078 Provider failures — covered, gaps filled.**
-  `tests/test_planning.py` (timeout, 429 + capped Retry-After, auth,
+  `tests/test_planning.py` (timeout, 429 + the then-capped Retry-After policy, auth,
   transient 503 retry, non-transient no-retry, structured 500) and
   `tests/test_weather.py` (weather 429, connection failure → Unknown).
   Added `tests/test_provider_failures.py` (4 tests) for the genuine

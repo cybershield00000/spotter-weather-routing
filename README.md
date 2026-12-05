@@ -10,7 +10,7 @@ Weather-based route comparison for the Spotter Full Stack Developer assessment. 
 
 Choose an origin and destination, departure time and timezone, cargo weight in pounds, and a checkpoint interval of 10, 25 or 50 miles. Place search runs when Search or Enter is pressed.
 
-The backend requests up to three route options, samples checkpoints along each route and matches forecasts to estimated arrival times. It returns route geometry, weather, risk, coverage, route summaries and a recommendation. Available alternatives depend on the routing provider and trip; the app shows the actual number returned.
+The backend targets three distinct route options, samples checkpoints along each route and matches forecasts to estimated arrival times. If native alternatives are insufficient, it can request bounded detours through intermediate coordinates; every accepted route still comes from a routing provider. It returns route geometry, weather, risk, coverage, route summaries and a recommendation. Available alternatives depend on the providers, trip and request budget; the app shows the actual number returned.
 
 The map shows routes and checkpoint details. A 0–48 hour slider displays forecast layers already included in the response, without another planning request. Moving the slider changes the displayed forecast hour; the recommendation still uses arrival-time weather. Missing forecasts are labeled Unknown, with coverage shown for the displayed hour.
 
@@ -46,7 +46,7 @@ Install Python 3.12 and Node 24. From the repository root:
 cp .env.example .env
 ```
 
-Set `DJANGO_SECRET_KEY` in `.env` to a locally generated random value. Keep this file out of Git. `ROUTING_API_KEY` is optional: an OpenRouteService key enables truck-profile routing; without it the app uses the OSRM demo car profile. Open-Meteo weather and Nominatim place search require no key in this configuration.
+Set `DJANGO_SECRET_KEY` in `.env` to a locally generated random value. Keep this file out of Git. An OpenRouteService `ROUTING_API_KEY` enables truck-profile routing and, by default, HeiGIT Pelias place search. A separate `GEOCODING_API_KEY` overrides that key for place search. With neither key, local single-process development uses Nominatim and OSRM's demo car profile. Open-Meteo weather requires no key in this configuration.
 
 **Terminal 1 — backend, starting from the repository root:**
 
@@ -99,15 +99,15 @@ Recorded live checks and their scope are in [test evidence](docs/E2E_EVIDENCE.md
 
 The configured deployment serves the frontend and Django API from the same Vercel origin. `vercel.json` builds `frontend/dist`, sets an empty `VITE_API_BASE_URL` and forwards `/api/*` to `api/index.py`.
 
-Production requires `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=false` and the correct `DJANGO_ALLOWED_HOSTS`. Set `ROUTING_API_KEY` on the server to enable OpenRouteService. See [Vercel configuration](docs/VERCEL_DEPLOY.md) for the complete environment and deployment steps. Alternative deployment files remain in the repository; they are not the active Vercel configuration.
+Production requires `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=false` and the correct `DJANGO_ALLOWED_HOSTS`. Place search on Vercel also needs a server-side `ROUTING_API_KEY` or `GEOCODING_API_KEY` for Pelias, or a separately hosted Nominatim service. Public Nominatim is blocked when `VERCEL=1`, including after a keyed-provider failure. See [Vercel configuration](docs/VERCEL_DEPLOY.md) for the complete environment and deployment steps. Alternative deployment files remain in the repository; they are not the active Vercel configuration.
 
 ## Limitations
 
 - **Routing suitability:** ORS truck-profile routes can be supplemented by OSRM car-profile routes. Each route identifies its provider/profile. Cargo weight affects weather risk, not vehicle gross-weight constraints; vehicle dimensions and axle restrictions are not modeled.
-- **Alternative count:** three distinct routes are not guaranteed. Long trips may return fewer alternatives; this remains a limitation against the assessment's three-route target.
+- **Alternative count:** three distinct routes are not guaranteed. Via-point candidates must pass geometry, endpoint and detour checks and fit within the request budget. A route through intermediate coordinates is labeled and includes no stop time. Shortfalls remain a limitation against the assessment's three-route target.
 - **Timing and forecast resolution:** checkpoint ETAs are proportional estimates from route duration and distance. Traffic, stops and local speed variation are not modeled. Weather is hourly and sampled at checkpoints, so conditions between them can be missed.
 - **Heatmap scope:** the layer visualizes approximated samples around the route corridors. It is not a full-area weather grid. Missing weather remains Unknown and makes the affected route ineligible for recommendation.
-- **Service limits:** provider failures, quotas and missing forecast hours can prevent a recommendation. Geocoder rate control is per serverless instance; the current implementation does not coordinate a global limit across instances.
+- **Service limits:** provider failures, quotas and missing forecast hours can prevent a recommendation. Geocoder caches and request spacing are per process; keyed-provider quotas still apply. Public Nominatim is reserved for local single-process use, not the Vercel deployment.
 - **Verification scope:** component and backend tests do not replace a full browser/device check. See the dated evidence and [known limitations](docs/LIMITATIONS.md) for what has and has not been verified.
 
 This is an assessment decision-support application, not a guarantee of safe travel. Follow official weather warnings, road restrictions and driver judgment.
@@ -121,4 +121,4 @@ This is an assessment decision-support application, not a guarantee of safe trav
 
 ## Data attribution
 
-Routing and geocoding use OpenStreetMap data through OSRM, OpenRouteService and Nominatim. Map tiles are © OpenStreetMap contributors. Weather data is provided by Open-Meteo (CC BY 4.0).
+Routing uses OpenStreetMap data through OSRM and OpenRouteService. Place search uses the configured HeiGIT Pelias or Nominatim service; the API identifies which provider answered. Map tiles are © OpenStreetMap contributors. Weather data is provided by Open-Meteo (CC BY 4.0).

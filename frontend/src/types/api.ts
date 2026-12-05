@@ -128,6 +128,8 @@ export interface PlanResponse {
   sampling_interval_miles: number
   routes: RouteOption[]
   recommended_route_id: string | null
+  // Optional during rolling deployments; the backend owns ranking and its explanation.
+  recommendation_summary?: string
   recommendation_reason: string
   forecast_reference_time: string
   // F09: locations once + field legend for the compact frame values.
@@ -151,10 +153,11 @@ export interface GeocodeCandidate {
 
 export interface GeocodeResponse {
   query: string
+  provider?: string
   candidates: GeocodeCandidate[]
 }
 
-export type PlaceInputValue = string | { lat: number; lon: number }
+export type PlaceInputValue = string | { lat: number; lon: number; name?: string }
 
 export interface PlanRequest {
   origin: PlaceInputValue

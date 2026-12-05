@@ -2,8 +2,8 @@
 #
 # One container serves BOTH the React frontend and the Django API from
 # the same origin (WhiteNoise serves the built frontend), so no CORS
-# or separate frontend host is needed. HF Spaces free CPU needs no
-# credit card. See docs/HF_DEPLOY.md for the exact owner steps.
+# or separate frontend host is needed. See docs/HF_DEPLOY.md for
+# deployment steps and provider configuration.
 #
 # Secrets: NO real secret values are baked into this image.
 # DJANGO_SECRET_KEY (required) and ROUTING_API_KEY (optional) come

@@ -23,6 +23,41 @@ mapped to the same fraction of the haversine length **[Decision
 D10]**, so checkpoints always lie exactly on the drawn geometry
 while reported distances sum to the provider total.
 
+### Route candidates and distinctness **[Decisions D23, D25]**
+
+The target is three provider-generated routes. Native ORS/OSRM
+alternatives are requested first. If they are insufficient and the
+base route is at least 10 miles long, the backend can try two lateral
+corridors. Each has routing points near one-third and two-thirds of
+the base polyline, offset by 6% of its length, clamped to 2–18 miles.
+These coordinates guide a new provider request; they are not drawn
+as invented road geometry.
+
+The optional phase permits at most four HTTP attempts, no retries,
+at most four seconds per attempt and twelve seconds in total. It
+retains at least twelve seconds of usable parent budget for weather.
+ORS HGV candidates use a 350 m snap radius; OSRM fallback candidates
+use 5 km. A candidate must have valid finite geometry, start and end
+within one mile of the base route's corresponding endpoints, and be no longer than
+1.35 times the base distance or 1.5 times its duration. Accepted
+routes identify via-point routing and the absence of stop time.
+
+Deduplication compares both directions against the original
+polylines. It keeps original vertices and densifies to gaps of at
+most 0.1 mile. A 0.45-mile sample threshold leaves a 0.05-mile
+sampling margin against the 0.5-mile tolerance in the equirectangular
+comparison plane. This handles vertex density and short detour apexes;
+it is not a global geodesic-error guarantee.
+
+Optional via-point candidates also undergo a one-way containment
+check against each accepted route. If the candidate contains that
+route's entire corridor within the same original-geometry bound,
+it is rejected regardless of its reported mileage. This prevents
+same-road backtracking or an out-and-back spur from counting as a
+new corridor. The native-route deduplication rule is unchanged.
+Too few valid distinct candidates produces a smaller result with a
+warning, not a duplicate or fabricated route.
+
 ## 2. Checkpoint sampling **[Spotter: every 10/25/50 miles]**
 
 `checkpoint_distances(total, interval)` (`planner/weather/checkpoints.py`):
@@ -34,9 +69,10 @@ while reported distances sum to the provider total.
 - Example: 110 mi at 25 mi → `[0, 25, 50, 75, 100, 110]`.
 
 Each checkpoint's coordinates are linearly interpolated inside the
-geometry segment that contains its cumulative distance (segments
-are short road pieces, so lat/lon interpolation error is well under
-a meter). Cap: 500 checkpoints per route **[Decision D12]** —
+geometry segment that contains its cumulative distance. This follows
+the returned polyline rather than reconstructing the road between
+provider vertices; no universal geographic error bound is claimed.
+Cap: 500 checkpoints per route **[Decision D12]** —
 exceeding it is an explicit error, never a silent reduction.
 
 ## 3. ETA model
@@ -180,10 +216,12 @@ with no weighted-score substitution:
 3. Lowest **average risk**
 4. Shortest **travel time**
 
-Exact ties keep provider order (stable sort). The explanation text
-is generated from the actual per-route numbers (severe/high miles,
-average risk, travel time, ineligibility reasons) — never static
-text that could contradict the ranking.
+Exact ties keep provider order (stable sort). The explanation uses the
+same unrounded summaries as ranking and names the first differing
+criterion between the winner and runner-up. A single eligible route
+and an exact tie have separate explanations. Rounded values are for
+display only; small differences must not be described as equal merely
+because their displayed values match.
 
 ## 9. Forecast frames and the heatmap (display only)
 
@@ -194,23 +232,34 @@ slider re-renders these preloaded frames locally — zero API calls
 on slider moves — and **never changes the recommendation**, which
 is based solely on ETA-matched checkpoint risk.
 
-The heatmap is a custom canvas layer fed only by real frame points
-(`frontend/src/map/HeatmapLayer.tsx`). Intensity is normalized
-against the official thresholds (wind 55 mph, rain 1.0 in/hr, snow
-3.0 in/hr, risk score 4). Each point draws a radial-gradient blob
-(radius 46 px, alpha 0.35–0.75 by intensity, blue→green→yellow→
-orange→red). Points with Unknown weather are skipped, never drawn
-as zero. The visual blend between points is therefore an
-**interpolated estimate limited to the trip corridors** where
-checkpoints exist — it is not a full-area weather map, and the UI
-says so next to the slider.
+The heatmap is a custom canvas layer fed by forecast values aligned
+with `forecast_locations` (`frontend/src/map/HeatmapLayer.tsx`).
+Intensity is normalized against the assessment thresholds (wind
+55 mph, rain 1.0 in/hr, snow 3.0 in/hr, risk score 4). Values at
+shared locations are aggregated with a maximum before drawing, so
+duplicating or reordering routes does not strengthen a weather signal.
+Known values draw radial gradients; missing values draw a gray marker
+with a question mark. Unknown is not converted to zero.
+
+The blend between nearby samples is a visual estimate along the trip
+corridors, not a full-area forecast or a new weather measurement.
+Every frame reports known/total coverage for its displayed hour,
+separately from the coverage at checkpoint arrival times.
 
 ## 10. Failure behavior (summary)
 
-- Provider timeouts/429/5xx: ≤2 retries, transient only,
-  `Retry-After` capped at 2 s **[Decision D12]**.
-- Routing/geocoding failures → structured 404/502 errors.
-- Weather failure → all checkpoints Unknown + warning; the plan
-  request still succeeds and no route is recommended as safe.
+- Provider timeouts/429/5xx: at most two retries for transient failures,
+  within the remaining request budget. `Retry-After` is respected;
+  a required delay that cannot fit ends the attempt instead of
+  triggering an early retry **[Decision D17]**.
+- Routing/geocoding failures return structured errors; a plan-stage
+  deadline exhaustion can return 504. Status/code details are in
+  `docs/API.md`.
+- Weather batch or point failures preserve usable forecasts from other
+  batches/points and mark only missing or invalid values Unknown, with
+  coverage and warnings. A route with incomplete weather is ineligible.
+- Each plan has a 50-second application budget (including a two-second
+  response reserve) and a 4,000,000-byte response limit. The transport
+  scope and connect/TLS limitation are documented in `docs/LIMITATIONS.md`.
 - Fewer than 3 routes from the provider → actual count + warning;
   routes are never fabricated.

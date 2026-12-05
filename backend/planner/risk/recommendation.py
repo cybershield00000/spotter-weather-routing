@@ -190,19 +190,54 @@ def _differentiating_criterion(summaries, winner):
                 f'{format_value(runner_value)})'
             )
         else:
+            comparison = 'lowest' if name == 'average risk' else 'fewest'
             decision = (
-                f'{winner_label} wins on fewest {name} '
+                f'{winner_label} wins on {comparison} {name} '
                 f'({format_value(winner_value)} vs {runner_label} '
                 f'{format_value(runner_value)})'
             )
         if tied:
             return (
-                f'Eligible routes tie on {", ".join(tied)}; {decision}.'
+                f'{winner_label} and {runner_label} tie on '
+                f'{", ".join(tied)}; {decision}.'
             )
         return f'{decision}.'
     return (
-        f'Eligible routes tie on every ranking field; {winner_label} '
+        f'{winner_label} and {runner_label} tie on every ranking field; {winner_label} '
         'is first in provider order.'
+    )
+
+
+def build_recommendation_summary(summaries, recommended_route_id):
+    """Concise decision text for the UI, using the same ranking as the API.
+
+    The full explanation remains available for the numeric breakdown.
+    A single returned/eligible route is identified explicitly because
+    it cannot establish a comparison against another eligible option.
+    """
+    if not summaries:
+        return 'No routes were returned, so no comparison is available.'
+    winner = next(
+        (summary for summary in summaries if summary.route_id == recommended_route_id),
+        None,
+    )
+    if winner is None or not winner.eligible:
+        return (
+            'No route meets the recommendation criteria. Review the '
+            'No Travel and missing-weather notices before replanning.'
+        )
+    label = route_label(summaries, winner)
+    if len(summaries) == 1:
+        return (
+            f'{label} is the only route returned. Its weather data meets '
+            'the recommendation criteria, but no alternative route is available to compare.'
+        )
+    criterion = _differentiating_criterion(summaries, winner)
+    if criterion:
+        return criterion
+    return (
+        f'{label} is the only route eligible for recommendation. '
+        'The other routes contain No Travel conditions or missing weather.'
     )
 
 
@@ -216,13 +251,14 @@ def build_explanation(summaries, recommended):
     if not summaries:
         return 'No routes were returned, so no recommendation can be made.'
     if recommended is None:
-        blockers = []
-        if any(s.has_no_travel for s in summaries):
-            blockers.append('every route either contains a No Travel checkpoint')
-        if any(s.known_checkpoint_count < s.checkpoint_count for s in summaries):
-            blockers.append('has incomplete weather coverage')
-        detail = ' and/or '.join(blockers) if blockers else 'is ineligible'
-        return f'{POSTPONE_MESSAGE} (Each route {detail}.)'
+        parts = [POSTPONE_MESSAGE]
+        for summary in summaries:
+            reasons = ' '.join(summary.eligibility_reasons)
+            parts.append(
+                f'{route_label(summaries, summary)} is ineligible: '
+                f'{reasons or "The recommendation criteria are not met."}'
+            )
+        return ' '.join(parts)
 
     parts = [
         f'{route_label(summaries, recommended)} is recommended: '

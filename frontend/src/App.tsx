@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ForecastStrip from './components/ForecastStrip'
+import PlanNotes from './components/PlanNotes'
 import RouteCards from './components/RouteCards'
+import TripEditor from './components/TripEditor'
 import TripForm from './components/TripForm'
 import RouteMap from './map/RouteMap'
 import type { HeatmapMetric } from './map/HeatmapLayer'
@@ -45,13 +47,24 @@ function App() {
   const [showHeatmap, setShowHeatmap] = useState(true)
   const [backendStatus, setBackendStatus] = useState<BackendStatus>('checking')
   const [loadingSeconds, setLoadingSeconds] = useState(0)
+  const [tripExpanded, setTripExpanded] = useState(true)
   // F12: snapshot of the inputs that produced the current plan, and
   // the form's live inputs. When they diverge (or a replanning is
   // pending/failed), the displayed result is labeled as previous.
   const [submittedInputs, setSubmittedInputs] = useState<PlanRequest | null>(null)
   const [currentInputs, setCurrentInputs] = useState<PlanRequest | null>(null)
+  const currentInputsRef = useRef<PlanRequest | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const timedOutRef = useRef(false)
+  const resultsHeadingRef = useRef<HTMLHeadingElement>(null)
+
+  useEffect(() => {
+    if (state === 'success' && plan?.routes.length && !tripExpanded) {
+      // The submit button is now in the collapsed editor. Move keyboard
+      // focus to the results instead of leaving it inside hidden content.
+      resultsHeadingRef.current?.focus({ preventScroll: true })
+    }
+  }, [state, plan, tripExpanded])
 
   useEffect(() => {
     let cancelled = false
@@ -113,11 +126,15 @@ function App() {
       )
       setFrameIndex(0)
       setState(result.routes.length === 0 ? 'empty' : 'success')
+      setTripExpanded(
+        result.routes.length === 0 || isPlanStale(request, currentInputsRef.current),
+      )
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         if (!timedOutRef.current) return // superseded by a newer submit
         setErrorMessage(PLAN_TIMEOUT_MESSAGE)
         setState('error')
+        setTripExpanded(true)
         return
       }
       if (err instanceof ApiError) {
@@ -129,6 +146,7 @@ function App() {
         )
       }
       setState('error')
+      setTripExpanded(true)
     } finally {
       clearTimeout(timeout)
     }
@@ -139,6 +157,7 @@ function App() {
   }, [])
 
   const handleInputsChange = useCallback((request: PlanRequest) => {
+    currentInputsRef.current = request
     setCurrentInputs(request)
   }, [])
 
@@ -147,10 +166,6 @@ function App() {
     // F09: join once-sent locations with the frame's compact values.
     return framePoints(plan, frameIndex)
   }, [plan, frameIndex])
-
-  const partialData =
-    plan !== null &&
-    (plan.warnings.length > 0 || plan.weather_coverage.ratio < 1)
 
   // F12: the visible result is stale when the form inputs no longer
   // match the submitted snapshot, while a replanning is in flight, or
@@ -181,12 +196,18 @@ function App() {
 
       <div className="layout">
         <aside className="side-panel">
-          <TripForm
-            loading={state === 'loading'}
-            serverFieldErrors={serverFieldErrors}
-            onSubmit={handleSubmit}
-            onInputsChange={handleInputsChange}
-          />
+          <TripEditor
+            plan={plan}
+            expanded={tripExpanded}
+            onToggle={() => setTripExpanded((expanded) => !expanded)}
+          >
+            <TripForm
+              loading={state === 'loading'}
+              serverFieldErrors={serverFieldErrors}
+              onSubmit={handleSubmit}
+              onInputsChange={handleInputsChange}
+            />
+          </TripEditor>
           {state === 'loading' && (
             <p className="status-message" role="status">
               {planLoadingText(loadingSeconds)}
@@ -217,32 +238,14 @@ function App() {
                       : 'The trip inputs have changed since this result was calculated. Press “Find Safest Route” to recalculate.'}
                 </div>
               )}
-              {partialData && (
-                <div className="partial-data" role="status">
-                  <strong>
-                    {plan.weather_coverage.ratio < 1 ? 'Partial data:' : 'Data notes:'}
-                  </strong>{' '}
-                  arrival-time (ETA) weather coverage is{' '}
-                  {Math.round(plan.weather_coverage.ratio * 100)}% (
-                  {plan.weather_coverage.known} of {plan.weather_coverage.total}{' '}
-                  checkpoints). Routes with missing weather are not eligible
-                  for recommendation. Coverage for the hour shown on the
-                  heatmap slider is reported separately under the map.
-                  {plan.warnings.length > 0 && (
-                    <ul>
-                      {plan.warnings.map((warning) => (
-                        <li key={warning}>{warning}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
               <RouteCards
                 plan={plan}
                 selectedRouteId={selectedRouteId}
                 onSelect={handleSelectRoute}
                 stale={stale}
+                headingRef={resultsHeadingRef}
               />
+              <PlanNotes plan={plan} />
               <div className="risk-legend" aria-label="Risk level legend">
                 <h3>Checkpoint risk</h3>
                 <ul>

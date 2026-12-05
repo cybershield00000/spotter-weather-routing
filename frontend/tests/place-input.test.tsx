@@ -99,6 +99,7 @@ describe('PlaceInput search states (R5)', () => {
     expect(onChange).toHaveBeenLastCalledWith(DALLAS.name, {
       lat: DALLAS.lat,
       lon: DALLAS.lon,
+      name: DALLAS.name,
     })
     expect(screen.queryByText('No places found for that search.')).toBeNull()
     expect(screen.queryByText(/Place search failed/)).toBeNull()

@@ -27,7 +27,17 @@ import os
 
 import requests
 
-from planner.http_utils import DeadlineExceededError, request_with_retries
+from planner.http_utils import (
+    MAX_RETRIES,
+    Deadline,
+    DeadlineExceededError,
+    request_with_retries,
+)
+from planner.routing.candidates import (
+    acceptable_candidate,
+    corridor_waypoints,
+    repeats_existing_corridor,
+)
 from planner.routing.models import (
     METERS_PER_MILE,
     Route,
@@ -59,6 +69,19 @@ ORS_LIMITATIONS = [
 # when the straight-line estimate is safely under that cap (90 km).
 ORS_ALTERNATIVES_MAX_STRAIGHT_LINE_M = 90_000
 ORS_ERROR_ALTERNATIVES_TOO_LONG = 2004
+
+# Optional route exploration must leave time to fetch checkpoint weather.
+VIA_SEARCH_SECONDS = 12.0
+VIA_ATTEMPT_SECONDS = 4.0
+NATIVE_SUPPLEMENT_SECONDS = 8.0
+WEATHER_RESERVE_SECONDS = 12.0
+MAX_VIA_ATTEMPTS = 4
+ORS_VIA_SNAP_METERS = 350
+OSRM_VIA_SNAP_METERS = 5000
+VIA_LIMITATION = (
+    'Via-route option through two intermediate road locations; '
+    'the provider calculated the road geometry and travel time, with no stop time included.'
+)
 
 
 class ProviderError(Exception):
@@ -109,11 +132,11 @@ def _ors_error_details(response):
     return code, message if isinstance(message, str) and message else None
 
 
-def _get_json(url, params=None, headers=None, deadline=None):
+def _get_json(url, params=None, headers=None, deadline=None, *, max_retries=MAX_RETRIES):
     try:
         response = request_with_retries(
             'GET', url, params=params, headers=headers or {},
-            timeout=REQUEST_TIMEOUT, deadline=deadline,
+            timeout=REQUEST_TIMEOUT, deadline=deadline, max_retries=max_retries,
         )
     except DeadlineExceededError as exc:
         raise _deadline_error(exc) from exc
@@ -139,11 +162,11 @@ def _get_json(url, params=None, headers=None, deadline=None):
         raise ProviderError('Routing provider returned invalid JSON.') from exc
 
 
-def _post_json(url, payload, headers=None, deadline=None):
+def _post_json(url, payload, headers=None, deadline=None, *, max_retries=MAX_RETRIES):
     try:
         response = request_with_retries(
             'POST', url, json=payload, headers=headers or {},
-            timeout=REQUEST_TIMEOUT, deadline=deadline,
+            timeout=REQUEST_TIMEOUT, deadline=deadline, max_retries=max_retries,
         )
     except DeadlineExceededError as exc:
         raise _deadline_error(exc) from exc
@@ -208,6 +231,23 @@ class OSRMProvider:
             deadline=deadline,
         )
         return self.parse_response(data)[:max_routes]
+
+    def get_via_routes(self, origin, destination, via_points, deadline=None):
+        points = [origin, *via_points, destination]
+        coords = ';'.join(f'{lon},{lat}' for lat, lon in points)
+        data = _get_json(
+            f'{OSRM_BASE_URL}/route/v1/driving/{coords}',
+            params={
+                'alternatives': 'false',
+                'geometries': 'geojson',
+                'overview': 'full',
+                'steps': 'false',
+                'continue_straight': 'true',
+                'radiuses': ';'.join(str(OSRM_VIA_SNAP_METERS) for _ in points),
+            },
+            headers={'User-Agent': USER_AGENT}, deadline=deadline, max_retries=0,
+        )
+        return self.parse_response(data)[:1]
 
     @staticmethod
     def parse_response(data):
@@ -288,6 +328,23 @@ class OpenRouteServiceProvider:
             data = _post_json(url, single_payload, headers=headers, deadline=deadline)
         return self.parse_response(data)
 
+    def get_via_routes(self, origin, destination, via_points, deadline=None):
+        points = [origin, *via_points, destination]
+        data = _post_json(
+            f'{ORS_BASE_URL}/v2/directions/driving-hgv/geojson',
+            {
+                'coordinates': [[lon, lat] for lat, lon in points],
+                'units': 'm',
+                'radiuses': [ORS_VIA_SNAP_METERS] * len(points),
+                # Driving profiles need flexible routing for continue_straight.
+                'continue_straight': True,
+                'optimized': False,
+            },
+            headers={'Authorization': self.api_key, 'User-Agent': USER_AGENT},
+            deadline=deadline, max_retries=0,
+        )
+        return self.parse_response(data)[:1]
+
     @staticmethod
     def parse_response(data):
         features = data.get('features') if isinstance(data, dict) else None
@@ -346,6 +403,11 @@ def get_routes(origin, destination, max_routes=3, deadline=None):
                     routes, origin, destination, max_routes, warnings, deadline=deadline
                 )
             if len(routes) < max_routes:
+                routes = _supplement_with_via_routes(
+                    routes, origin, destination, max_routes, warnings,
+                    api_key=api_key, deadline=deadline,
+                )
+            if len(routes) < max_routes:
                 warnings.append(
                     f'Routing provider returned {len(routes)} distinct route(s); '
                     f'{max_routes} requested. No routes were fabricated.'
@@ -353,11 +415,115 @@ def get_routes(origin, destination, max_routes=3, deadline=None):
             return routes, warnings
     routes = OSRMProvider().get_routes(origin, destination, max_routes, deadline=deadline)
     if len(routes) < max_routes:
+        routes = _supplement_with_via_routes(
+            routes, origin, destination, max_routes, warnings, deadline=deadline,
+        )
+    if len(routes) < max_routes:
         warnings.append(
             f'Routing provider returned {len(routes)} distinct route(s); '
             f'{max_routes} requested. No routes were fabricated.'
         )
     return routes, warnings
+
+
+def _supplement_with_via_routes(
+    routes, origin, destination, max_routes, warnings, *, api_key='', deadline=None,
+):
+    """Try two nearby corridors through real routing APIs; preserve good results.
+
+    Each candidate has two intermediate points and must pass detour/endpoint
+    checks, the retraced-corridor filter, and the existing geometry deduper.
+    ORS is preferred when the primary
+    ORS request succeeded; OSRM car routes can fill an unroutable corridor.
+    Optional work has a separate 12-second phase budget, at most four HTTP
+    attempts with no internal retries, and leaves 12 seconds of parent usable
+    time for weather. No caller deadline means the phase still has its own cap.
+    """
+    if not routes or len(routes) >= max_routes:
+        return routes
+    reference = routes[0]
+    candidates = corridor_waypoints(reference)
+    if not candidates:
+        return routes
+    available = VIA_SEARCH_SECONDS
+    if deadline is not None:
+        available = min(available, deadline.usable() - WEATHER_RESERVE_SECONDS)
+    if available <= 0:
+        warnings.append('Additional route search skipped to leave time for weather.')
+        return routes
+    clock = deadline.now if deadline is not None else None
+    search_deadline = Deadline(available, clock=clock)
+    providers = ([OpenRouteServiceProvider(api_key)] if api_key else []) + [OSRMProvider()]
+    blocked_providers = set()
+    attempts = 0
+    accepted = 0
+    failures = False
+    merged = list(routes)
+    for via_points in candidates:
+        for provider in providers:
+            if provider.name in blocked_providers:
+                continue
+            if attempts >= MAX_VIA_ATTEMPTS or search_deadline.usable() <= 0:
+                break
+            attempt_deadline = Deadline(
+                min(VIA_ATTEMPT_SECONDS, search_deadline.usable()), clock=search_deadline.now,
+            )
+            attempts += 1
+            try:
+                extra = provider.get_via_routes(
+                    origin, destination, via_points, deadline=attempt_deadline,
+                )
+            except ProviderError as exc:
+                failures = True
+                if exc.code in ('auth_failed', 'rate_limited') or (
+                    exc.status_code is not None and exc.status_code >= 500
+                ):
+                    blocked_providers.add(provider.name)
+                continue
+            except (AttributeError, KeyError, TypeError, ValueError):
+                # A malformed optional response must not discard the primary
+                # route that already parsed successfully.
+                failures = True
+                continue
+            # A response after the optional phase budget cannot extend the
+            # whole request. The transport normally cancels it before here.
+            if search_deadline.usable() <= 0:
+                break
+            added_for_corridor = False
+            for candidate in extra:
+                if not acceptable_candidate(candidate, reference):
+                    continue
+                if repeats_existing_corridor(candidate, merged):
+                    continue
+                combined = dedupe_routes([*merged, candidate])
+                if len(combined) == len(merged):
+                    continue
+                candidate.limitations.append(VIA_LIMITATION)
+                merged = combined[:max_routes]
+                accepted += 1
+                added_for_corridor = True
+                if len(merged) >= max_routes:
+                    break
+            if added_for_corridor or len(merged) >= max_routes:
+                break
+        if len(merged) >= max_routes:
+            break
+    for index, route in enumerate(merged):
+        route.id = f'route-{index + 1}'
+    if accepted:
+        warnings.append(
+            f'Added {accepted} provider-calculated via-route option(s) after native '
+            'alternatives were insufficient; each is identified on its route card.'
+        )
+    if failures and len(merged) < max_routes:
+        warnings.append(
+            'Some additional route searches were unavailable; existing routes were kept.'
+        )
+    if len(merged) < max_routes and search_deadline.usable() <= 0:
+        warnings.append(
+            'Additional route search reached its time budget; existing routes were kept.'
+        )
+    return merged
 
 
 def _supplement_with_osrm(routes, origin, destination, max_routes, warnings, deadline=None):
@@ -368,13 +534,20 @@ def _supplement_with_osrm(routes, origin, destination, max_routes, warnings, dea
     unique across providers. OSRM failures keep the ORS routes and
     are disclosed, never raised.
     """
-    if deadline is not None and deadline.usable() <= 0:
+    available = NATIVE_SUPPLEMENT_SECONDS
+    if deadline is not None:
+        available = min(available, deadline.usable() - WEATHER_RESERVE_SECONDS)
+    if available <= 0:
         warnings.append(
-            'Request time budget exhausted; showing OpenRouteService routes only.'
+            'Additional OSRM search skipped to leave time for weather; '
+            'showing OpenRouteService routes only.'
         )
         return routes
+    optional_deadline = Deadline(available, clock=deadline.now if deadline is not None else None)
     try:
-        extra = OSRMProvider().get_routes(origin, destination, max_routes, deadline=deadline)
+        extra = OSRMProvider().get_routes(
+            origin, destination, max_routes, deadline=optional_deadline,
+        )
     except ProviderError as exc:
         warnings.append(
             f'Could not fetch additional OSRM options ({exc}); '

@@ -1,9 +1,15 @@
-# TASKS — RouteShield (100 steps)
+# TASKS — RouteShield (100-step implementation history)
+
+This log preserves the outcomes recorded at each phase. Counts,
+provider observations and document references inside older phases
+are historical, not fresh checks of the submitted revision. Current
+delivery status is in [DELIVERY](docs/DELIVERY.md), with dated
+verification in [E2E evidence](docs/E2E_EVIDENCE.md).
 
 Status values: Pending / In Progress / Completed / Blocked / Failed.
 Time budget: max 4 days, max 16 work hours (Spotter email 2026-12-04).
-Safe internal deadline: 2026-12-08 19:10 Asia/Jerusalem (computed, not a
-confirmed hard deadline from Spotter).
+Unconfirmed planning estimate: 2026-12-08 19:10 Asia/Jerusalem.
+Check the original assessment message for the actual deadline.
 Live tracker: Muse space "متابعة مشروع Spotter" (100 tasks, 001–100).
 
 ## Phase 1 — Analysis & foundation (45 min budget)
@@ -75,7 +81,7 @@ Live tracker: Muse space "متابعة مشروع Spotter" (100 tasks, 001–100
 - 056 Planning orchestrator — Completed (`planner/services/planning.py`: Validate → Geocode → Routes → Sample → ETAs → Weather → Risk → Rank → Response; views are a thin HTTP layer)
 - 057 Final response shape — Completed (request_id/origin/destination/departure/load/interval/routes+checkpoints+risk/recommended_route_id/reason/forecast frames incl. per-point risk/warnings/data_sources; docs/API.md updated)
 - 058 Structured errors — Completed (validation_error, no_route_found, place_not_found, provider_timeout, rate_limited, auth_failed, provider_error, too_many_checkpoints, internal_error; no stack traces; incomplete forecast = Unknown + ineligible, not an HTTP error)
-- 059 Performance — Completed (timeouts + ≤2 transient-only retries respecting capped Retry-After in `planner/http_utils.py`; weather cache reuse; 500-checkpoint cap fails loudly, never silently reduced)
+- 059 Performance — Completed (timeouts + ≤2 transient-only retries using the original capped Retry-After policy in `planner/http_utils.py`; that cap was subsequently removed by D17; weather cache reuse; 500-checkpoint cap fails loudly, never silently reduced)
 - 060 End-to-end live test — Completed LIVE (Dallas→Houston 1 route + LA→SF 2 routes through full API; coords/ETA/weather/risk/ranking sanity-checked; sanitized evidence in docs/E2E_EVIDENCE.md)
 
 Backend status after Phase 6: 150 pytest tests passing, ruff clean.
@@ -111,13 +117,13 @@ Backend status after Phase 6: 150 pytest tests passing, ruff clean.
 - 084 Backend production — Completed (gunicorn start command in `render.yaml`, prod settings via env, health path `/api/v1/health/`; `manage.py check --deploy` under prod-like env: no issues; local gunicorn smoke test: health 200, HTTP→HTTPS 301)
 - 085 Frontend production — Completed (`VITE_API_BASE_URL` env-driven, prod build passes with prod-like URL embedded, bundle grep: 0 secret patterns, no client router so no SPA rewrites needed — documented in README/D14)
 - 086 Hosting choice — Completed (Render free tier verified 2026-12-05 against render.com/docs/free + static-sites: 15-min spin-down, ~1 min wake, 750 free hours, ephemeral FS, static CDN always-on; DECISIONS D13; no paid plan)
-- 087 Deploy backend — Completed 2026-12-05 (deployed on Vercel Hobby serverless; history: Render account created via GitHub but Render requires a credit card for identity verification — owner has none; HF Docker Spaces require paid PRO; see `docs/VERCEL_DEPLOY.md`)
+- 087 Deploy backend — Completed 2026-12-05 (deployed on Vercel Hobby serverless; history: Render account created via GitHub but the account setup requested card verification; the attempted HF setup presented a paid PRO requirement; these are historical account observations; see `docs/VERCEL_DEPLOY.md`)
 - 088 Deploy frontend — Completed 2026-12-05 (same Vercel single deployment serves frontend static + Django API same-origin at https://spotter-weather-routing-rho.vercel.app; Render/HF paths kept as alternatives)
-- 089 Production-issue prep — Completed for prep only (CORS/HTTPS config, backend timeouts verified, frontend cold-start UX: health retries + "waking up" status, elapsed-time waiting message, 120 s client timeout; no keep-alive tricks; hosted-env testing done live 2026-12-05 after 087/088)
+- 089 Production-issue prep — Completed for prep only (CORS/HTTPS config, backend timeouts verified, frontend connection UX: health retries, elapsed-time waiting message, 120 s client timeout; later wording reports observable waiting rather than assuming a cold start; no keep-alive tricks; hosted-env testing done live 2026-12-05 after 087/088)
 - 090 Final link verification — Completed 2026-12-05 (live URL loads the app, health `{"status":"ok"}`, live Dallas→Houston plan verified in browser)
 
 ## Phase 10 — Docs + delivery prep (1h budget)
-- 091 Professional README — Completed (overview, links table, features, architecture, run locally, env vars, APIs, risk summary, Render deployment steps, testing, docs index, attribution)
+- 091 Professional README — Completed (overview, links table, features, architecture, run locally, env vars, APIs, risk summary, deployment steps, testing, docs index, attribution; README now documents active Vercel hosting)
 - 092 Algorithm docs — Completed (`docs/ALGORITHMS.md`: sampling, ETA model, unit conversions, risk bands + load rules, segment miles, weighted average, lexicographic ranking, No Travel/incomplete policies, heatmap interpolation)
 - 093 API docs — Completed (verified against implementation 2026-12-05; input limits, `geocoding_error` code, curl + response examples added)
 - 094 Known limitations — Completed (`docs/LIMITATIONS.md`)
@@ -128,7 +134,7 @@ Backend status after Phase 6: 150 pytest tests passing, ruff clean.
 - 099 Final delivery report — Completed (`docs/DELIVERY.md`: delivery table, coverage, per-task 081–100 status, remaining owner actions)
 - 100 Submission — Pending USER ACTION (nothing sent to Spotter; exact Teamtailor submission steps in `docs/DELIVERY.md`, explicit owner approval required)
 
-Backend status: 168 pytest tests passing (164 at Phase 9 + 4 ORS-alternatives tests), ruff clean.
+Recorded Phase 9–10 backend status: 168 pytest tests passing (164 at Phase 9 + 4 ORS-alternatives tests), ruff clean.
 Frontend: oxlint clean, production build passing.
 
 ## Post-audit fixes (F01–F16) — 2026-12-05
@@ -158,10 +164,10 @@ per-finding evidence in `docs/DELIVERY.md`:
   F15 DRF HTTP statuses preserved (400/415/413, 500 + request_id);
   F16 docs/evidence alignment (this update).
 
-Current status after Batch C: **229 backend pytest tests passing**,
+Recorded status after Batch C: **229 backend pytest tests passing**,
 ruff clean; frontend oxlint clean, node test scripts passing
 (`npm test`, in CI), production build green; CI green on main.
-Still owed (owner actions, unchanged): real-browser pass, Loom
+Outstanding at that stage: real-browser pass, Loom
 recording (096/100), assessor repo access, submission (100).
 No real-phone test has been run.
 
@@ -185,26 +191,43 @@ found 5 partial. Fixes (decision D22, evidence in
 - Secondary: desktop `.route-map` min-height cascade fixed
   (mobile-scoped); selected-route markers render on top.
 
-Current status after R1–R6: **251 backend pytest tests passing**,
+Recorded status after R1–R6: **251 backend pytest tests passing**,
 ruff clean; frontend oxlint clean, node test scripts + 6 vitest
 component tests passing (`npm test`, in CI), production build
-green. Still owed (owner actions, unchanged): real-browser pass,
+green. Outstanding at that stage: real-browser pass,
 Loom recording (096/100), assessor repo access, submission (100).
 No real-phone test has been run.
 
-Current status after T1–T3 (third review of `303b72b`, D23):
-**268 backend pytest tests passing**, ruff clean; frontend
+Recorded status after T1–T3 (third review of `303b72b`, D23):
+**267 backend pytest tests passing**, ruff clean; frontend
 oxlint clean, node test scripts + 8 vitest component tests
 passing (`npm test`, in CI), production build green. T1: total
 cancellation covers headers + compressed bodies (watchdog socket
 shutdown + explicit decompression, loopback HTTP+HTTPS verified).
 T2: dedupe compares original geometry (densified, explicit error
 bound). T3: `bringToFront` layer ordering on selection change
-(mocked-layer component tests; real-browser Canvas check still
-owed). Still unresolved (not claimed): aggregate Nominatim rate
-across serverless instances; no real-phone test.
+(initially mocked-layer tests; the subsequent independent desktop
+review of `ed8fb6c` verified actual shared-endpoint clicks). Aggregate
+public-Nominatim traffic was unresolved at this stage; D24 later
+changes the deployed provider policy. No physical-phone test is
+claimed.
+
+## Follow-up implementation after `aca14fb6`
+
+- Added bounded real via-point route requests after insufficient native
+  alternatives, with budget, endpoint, detour and geometry checks (D25).
+- Added keyed Pelias geocoding and the Vercel public-Nominatim guard
+  (D24); provider provenance is returned by the API.
+- Added a backend-derived concise recommendation and revised result
+  presentation; expanded component coverage for the result flow.
+- Aligned setup commands, API/deployment docs and the dynamic demo/Loom
+  outline with the code. Preserved earlier checks as dated history.
+
+These are implementation changes. Final test totals, provider outcomes
+and deployment identity must come from the matching CI/release evidence.
 
 ## Time log
+
 - 2026-12-05: Phase 1 docs & environment check (session 1)
 - 2026-12-05: Phase 2 backend/frontend foundation (session 2)
 - 2026-12-05: Phase 3 routing engine & geocoding (session 3)
@@ -220,6 +243,8 @@ across serverless instances; no real-phone test.
 - 2026-12-05: Re-audit fixes R1–R6 (complete dedupe, per-attempt rate gate, total transport deadline, search states + component tests, weather normalization, docs; 251 backend tests + frontend node/vitest tests)
 - 2026-12-05: Third-review fixes T1–T3 (watchdog total cancellation incl. headers/compressed bodies, original-geometry dedupe, Leaflet bringToFront selection ordering, docs D23; 267 backend tests + frontend node/vitest tests)
 - 2026-12-05: Final polish (employer-eye review of `ed8fb6c`): Route A/B/C labels + differentiating-criterion explanation, OSRM buffer candidate, observable waiting text, comparison summary/CSS, verified shorter README, INTERVIEW/LOOM/DELIVERY alignment; 268 backend tests + 42 node checks + 8 vitest tests
+
+- 2026-12-05: Follow-up after `aca14fb6` (bounded via-point routes, keyed geocoding, result presentation and documentation alignment; verification recorded separately).
 
 Durations per session were not recorded; the total against the
 16-hour budget is therefore **unknown**, not estimated here.

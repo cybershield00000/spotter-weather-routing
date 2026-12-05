@@ -1,109 +1,101 @@
-# Demo Scenarios — RouteShield
+# Demo scenarios — RouteShield
 
-Repeatable demo trips using **live** providers (OSRM routing,
-Nominatim geocoding, Open-Meteo weather). Weather and route counts
-vary by run — that is expected; the checks below verify internal
-consistency, not fixed weather values. No synthetic data is used in
-Live Mode.
+These scenarios use live routing and weather data. Counts, values and
+recommendations can change between runs. Dated observations are in
+[E2E_EVIDENCE.md](E2E_EVIDENCE.md); they are not expected fixtures.
 
-Before demoing: start the backend and frontend (README "Run
-locally") or open the hosted app, and confirm the header shows
-"Backend: connected" (on free hosting the first load may take ~1
-minute while the backend wakes — the UI says so).
+Start the local app using the README or open the
+[hosted app](https://spotter-weather-routing-rho.vercel.app/). Confirm
+the planning service is connected and map tiles load. A slow request
+may be waiting on hosting or a provider; the UI reports the observed
+state rather than diagnosing the cause.
 
-## Scenario A — Main demo: Dallas, TX → Denver, CO
+## Scenario A — Route comparison: Dallas, TX → Fort Worth, TX
 
-Verified live 2026-12-05 (docs/E2E_EVIDENCE.md).
+An independent desktop review on 2026-12-05 observed three routes,
+nine checkpoints with complete weather, and a working shared-endpoint
+selection cycle. Use this as a starting scenario, not a promise of
+today's route count.
 
 Inputs:
-- Origin: `Dallas, TX` (pick from autocomplete)
-- Destination: `Denver, CO`
-- Departure: next morning, e.g. 08:00, Time Zone `America/Chicago`
-- Load: `20000` lb
-- Checkpoint Interval: `50 mi`
+
+- Origin: type Dallas, press Search or Enter, then choose Dallas, Texas.
+- Destination: search and select Fort Worth, Texas.
+- Departure: a future time within the available forecast window.
+- Time zone: America/Chicago.
+- Cargo load: 20,000 lb.
+- Checkpoint interval: 25 mi.
 
 What to show:
-1. **Autocomplete disambiguation** — typing "Dallas" offers
-   candidates with city/state/country; pick Dallas, Texas.
-2. **Route cards** — expect 2 real routes (OSRM alternatives are
-   best-effort; the warning banner says so honestly). Each card
-   shows distance, duration, arrival, risk miles, average risk,
-   coverage, eligibility.
-3. **Recommendation** — the "Recommended" badge plus the
-   data-derived reason (in the verified run, the longer route won
-   on lower average risk after Severe/High ties — a good talking
-   point: *shortest ≠ safest*).
-4. **Map** — identity-colored route lines; click a line/card to
-   select; dashed = recommended-but-unselected.
-5. **Checkpoint popup** — click a marker: ETA, distance, wind/rain/
-   snow, load, risk level, and the exact reasons that fired.
-6. **Heatmap + slider** — drag 0→48 h; heatmap updates locally
-   with no new API calls; point out the note that the
-   recommendation does not change with the slider.
-7. **Risk-miles sanity** — card values sum to each route's
-   distance; coverage shows 100% when forecasts are complete.
 
-## Scenario B — Short trip: Dallas, TX → Houston, TX
+1. Read the actual route count and arrival-time weather coverage.
+2. Compare route cards, including provider/profile and any car-route
+   disclosure. An ORS truck profile is not a substitute for entering
+   vehicle dimensions or legal restrictions, which this app does not model.
+3. Explain the first ranking criterion that separates the winner from
+   the runner-up. If all weather-risk values tie, the shorter travel
+   time wins. If only one route is available, say that no alternative
+   comparison is possible for that input.
+4. Select A, B, C and A again if all three exist. At each selection,
+   click a shared endpoint and confirm its popup identifies the selected
+   route and its own arrival time.
+5. Open a checkpoint and explain the wind, rain, snow, load effect and
+   resulting risk. Display values are rounded; classification uses full
+   precision.
+6. Move the forecast slider from 0 to 48 hours and change its metric.
+   Explain the displayed-hour coverage separately from arrival-time
+   coverage. The recommendation does not change with the slider.
+7. Change an input without replanning and show the previous-result
+   warning. Replan before describing the result as current.
 
-Verified live 2026-12-05.
+## Scenario B — Longer trip: Dallas, TX → Houston, TX
 
-Inputs: departure 08:00 `America/Chicago`, load `25000` lb,
-interval `25 mi`.
+Use a future departure at 08:00 America/Chicago, load 20,000 lb and
+50-mile checkpoints. This exercises the long-route alternatives path.
+The independent review of ed8fb6c observed one 238.92-mile ORS truck
+route with complete weather; a later routing change must be assessed
+with a new run, not that historical count.
 
-What to show:
-- A single returned route is handled honestly ("1 distinct route;
-  3 requested. No routes were fabricated.").
-- 11 checkpoints (0, 25, …, ~238 mi); monotonic ETAs ending at the
-  arrival time.
-- Gusts appear in checkpoint weather but never drive the risk
-  level — only sustained wind does (per the official rules).
+Show the actual alternatives, their source, any via-point or car-profile
+disclosures, and the first/last checkpoint times. A missing alternative
+or forecast should be reported as such.
 
-## Scenario C — Tie-break by travel time: Los Angeles, CA → San Francisco, CA
+## Scenario C — Load sensitivity
 
-Verified live 2026-12-05.
+Repeat a chosen trip with 20,000 lb and 45,000 lb. Keep the departure,
+locations and sampling interval the same.
 
-Inputs: departure 08:00 `America/Los_Angeles`, load `45000` lb,
-interval `50 mi`.
+- With sustained wind below 35 mph, these load rules do not change risk.
+  If the outputs remain the same, explain why.
+- For wind from 35 up to but below 45 mph, a load above 40,000 lb
+  raises the load effect to Severe.
+- For wind from 45 up to but below 55 mph, a load above 30,000 lb
+  makes the load effect No Travel.
+- At wind of at least 55 mph, any load is No Travel.
 
-What to show:
-- Two routes; when Severe miles, High miles, and average risk all
-  tie, the lexicographic ranking falls through to **shortest
-  travel time** (step 4 of the official order).
-- With a 45,000 lb load on a calm day, load rules correctly do
-  *not* fire below 35 mph wind — the load only matters inside the
-  official wind bands.
+Live forecasts need not contain those wind bands. Use the boundary
+fixtures in `backend/tests/test_risk.py` to demonstrate exact thresholds;
+keep those synthetic tests separate from the live map.
 
-## Scenario D — Load-rule sensitivity (same trip, two loads)
+## Scenario D — Incomplete data or failure
 
-Run Scenario A twice: once with load `20000`, once with `45000`.
+If a provider failure or missing forecast occurs, explain the observed
+message, coverage and eligibility. A departure outside the available
+forecast window can produce Unknown weather; choose a valid future
+time again before continuing the normal demo.
 
-- On a calm forecast the results are identical — say so plainly:
-  load rules only bite when wind reaches 35–55 mph.
-- If any checkpoint wind is in 35–<45 mph, the 45,000 lb run
-  elevates those checkpoints to Severe; in 45–<55 mph, to No
-  Travel (route becomes ineligible). The checkpoint popup reasons
-  cite the exact rule and threshold.
-- The deterministic boundary behavior (30,000 vs 30,001 lb;
-  40,000 vs 40,001 lb) is proven by unit tests
-  (`backend/tests/test_risk.py`), not by hoping for windy weather
-  on demo day — show the test names if asked.
+The checkpoint and payload caps have deterministic test coverage.
+A typical Seattle–Miami road trip is not a reliable way to exceed
+500 checkpoints at 10-mile spacing, so do not promise that it will
+trigger the cap during a recording. Show the relevant test if asked.
 
-## Scenario E — Failure honesty (optional, if time permits)
+## Before recording
 
-- Set the checkpoint interval to `10 mi` on a very long trip
-  (e.g. Seattle, WA → Miami, FL): the API returns a clear
-  `too_many_checkpoints` error asking for a larger interval —
-  checkpoints are never silently reduced.
-- Departure far in the past (e.g. last week): checkpoints come
-  back Unknown, coverage drops, and no route is recommended as
-  safe — missing data is never treated as Low risk.
-
-## Demo-day checklist
-
-- [ ] Backend health green ("Backend: connected"); if hosted,
-      wake it ~2 minutes before presenting.
-- [ ] Browser zoom at 100%; map tiles loading.
-- [ ] One full Scenario A run completed before recording.
-- [ ] Know the two honest caveats by heart: OSRM car profile
-      (ORS key enables truck profile) and proportional ETA
-      estimates — both disclosed in the UI warnings.
+- Run the main scenario once and note its actual route count and
+  recommendation criterion.
+- Confirm the chosen timezone and departure are correct.
+- Keep secrets and account settings off screen.
+- Check the selected-route popup cycle and the slider.
+- Use the latest CI run for the revision being demonstrated.
+- Record the owner's explanation in their own voice; use
+  [LOOM_SCRIPT.md](LOOM_SCRIPT.md) as an outline.

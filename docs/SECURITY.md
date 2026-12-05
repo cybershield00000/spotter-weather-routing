@@ -1,18 +1,20 @@
 # Security Review — RouteShield (Phase 9, tasks 081–082)
 
-Reviewed 2026-12-05 against the running code. Scope: input handling,
-CORS, ALLOWED_HOSTS, environment secrets, DEBUG, request limits,
-outbound-request (SSRF) surface, and a secret scan of the working
-tree and full git history. No secret values appear in this document.
+This document records the Phase 9 review on 2026-12-05 and the
+subsequent controls in the implementation. The secret-scan results
+below are historical results from that review, not a new scan of
+every later revision. Current verification is recorded with its
+scope in `docs/E2E_EVIDENCE.md`.
 
-## What was already sound
+## Controls in the implementation
 
-- **Secrets only from the environment.** `DJANGO_SECRET_KEY` and
-  `ROUTING_API_KEY` are read from environment variables
-  (`backend/config/settings.py`, `backend/planner/routing/providers.py`).
-  The real `.env` is gitignored and has never been committed (see
-  scan below); only `.env.example` with empty values is tracked.
-  The frontend bundle contains no keys (verified by grep, task 085).
+- **Secrets only from the environment.** `DJANGO_SECRET_KEY`,
+  `ROUTING_API_KEY` and optional `GEOCODING_API_KEY` are read from
+  environment variables (`backend/config/settings.py` and
+  `backend/planner/routing/`).
+  The real `.env` is gitignored; the recorded Phase 9 history scan
+  found no committed environment secrets. Only the example file
+  belongs in Git. Provider credentials remain on the server.
 - **DEBUG / ALLOWED_HOSTS are env-driven** (`DJANGO_DEBUG`,
   `DJANGO_ALLOWED_HOSTS`), defaulting to localhost-only hosts.
 - **Input validation before any provider call**
@@ -26,14 +28,25 @@ tree and full git history. No secret values appear in this document.
   `too_many_checkpoints` error, never a silent reduction. Weather
   requests are deduplicated (4-decimal coordinate keys), chunked to
   ≤100 locations, and cached for 15 minutes. All provider HTTP has
-  timeouts (15–20 s) and at most 2 retries on transient failures
-  only, with `Retry-After` capped at 2 s (`planner/http_utils.py`).
-- **No SSRF surface.** The server only ever calls fixed,
+  per-attempt timeouts and at most two retries on transient failures;
+  optional via-point calls have no retries and their own attempt cap.
+  A 50-second application budget bounds plan stages, with a two-second
+  response reserve. `Retry-After` is never shortened: a delay that
+  exceeds the remaining budget ends the attempt. Registered response
+  sockets are cancelled at expiry; connect/TLS-handshake phases remain
+  subject to socket timeouts rather than the watchdog. The response
+  has a 4,000,000-byte size limit (`planner/http_utils.py`,
+  `planner/services/planning.py`).
+- **Provider addresses are server-configured.** The server calls fixed,
   env-configured provider base URLs (OSRM, OpenRouteService,
-  Nominatim, Open-Meteo). User input is passed exclusively as
+  HeiGIT Pelias, Nominatim, Open-Meteo). User input is passed exclusively as
   coordinates or URL-encoded query parameters via `requests`;
   no user-supplied URL is ever fetched. Unknown JSON fields are
   ignored (covered by `tests/test_security.py`).
+- **Public geocoder deployment guard.** Public Nominatim is blocked
+  when `VERCEL=1`; keyed Pelias or a separately hosted search service
+  is required. Provider failures do not bypass that restriction.
+  The per-process cache/rate gate is not a distributed traffic limit.
 - **No stack traces leak.** API views map every failure to a
   structured `{code, message}` error; unexpected exceptions return
   a generic `internal_error` (task 058).
@@ -56,7 +69,7 @@ tree and full git history. No secret values appear in this document.
 3. **No production HTTPS/cookie hardening.** When `DEBUG=False`:
    `SECURE_SSL_REDIRECT` (env-overridable via
    `DJANGO_SECURE_SSL_REDIRECT`), `SECURE_PROXY_SSL_HEADER` for
-   Render's TLS termination, secure session/CSRF cookies, HSTS
+   the trusted hosting proxy's TLS termination, secure session/CSRF cookies, HSTS
    (1 year, subdomains, preload), `SECURE_CONTENT_TYPE_NOSNIFF`,
    `SECURE_REFERRER_POLICY=same-origin`. The health endpoint is
    exempt from the HTTPS redirect so platform health checks keep
@@ -81,9 +94,10 @@ tree and full git history. No secret values appear in this document.
    served in production. The JSON API needs no static files; this
    covers Django admin assets. `backend/staticfiles/` is gitignored.
 
-New regression coverage: `backend/tests/test_security.py` (10 tests).
-Full suite after Phase 9 hardening: **164 passed** (168 current
-suite after the ORS-alternatives fix), ruff clean.
+The Phase 9 security regressions are in `backend/tests/test_security.py`.
+Recorded suite totals were **164 passed** after Phase 9 and 168 after
+the subsequent ORS-alternatives fix. These are historical counts;
+use the release's CI output for the current total.
 
 ## Repository secret scan (task 082)
 
@@ -96,7 +110,7 @@ OpenAI-style keys, Google API keys, Slack tokens, and literal
 secret assignments. Only filenames/counts were inspected — no
 matched values were printed.
 
-Result: **clean.**
+Recorded Phase 9 result: **clean within this pattern-based scan.**
 
 - `.env`, `*.pem`, `*.key`, `id_rsa*`, `credentials*`, `*.sqlite3`
   have **never been committed** (`git log --all` for those paths is
@@ -117,9 +131,9 @@ Result: **clean.**
   `mask-type`, `route-risk-miles`, `risk-legend` — verified in
   context).
 
-No real secret was found in history, so no rotation is required.
-If that ever changes: rotate the credential first, then rewrite
-history — never the other way around.
+No real secret was found by that scan. This does not establish that
+later changes are free of credentials. If a credential is exposed,
+revoke or rotate it before cleaning its copies from history.
 
 ## Accepted limitations (documented, not hidden)
 
@@ -129,10 +143,10 @@ history — never the other way around.
   or protect it; for this assessment it exposes only a login page.
 - **No application-level rate limiting.** Consumption is bounded by
   input validation, the 500-checkpoint cap, provider timeouts,
-  caching, and provider-side quotas. A public production deployment
-  should add platform/API-gateway rate limiting; DRF throttling was
-  deliberately not enabled because the shared test-process cache
-  would make the test suite flaky, and assessment traffic is tiny.
+  caching, and provider-side quotas. These controls limit individual
+  requests; they do not impose a global traffic limit on this public
+  endpoint. Platform/API-gateway rate limiting would be needed for
+  sustained or untrusted production traffic.
 - **Load weight has no upper bound** beyond finiteness: it only
   feeds threshold comparisons, so large values are harmless.
 - **Route distance** is provider-reported; total work per request
