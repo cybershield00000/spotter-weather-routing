@@ -9,6 +9,7 @@ import itertools
 import json
 import threading
 import time as real_time
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock, patch
 
@@ -25,6 +26,9 @@ from planner.routing.models import (
     resample_geometry,
     routes_are_duplicates,
 )
+from planner.weather.checkpoints import sample_checkpoints
+from planner.weather.open_meteo import OpenMeteoClient, parse_hourly, weather_at
+from planner.weather.service import attach_weather, checkpoint_to_dict
 
 _MILES_PER_DEGREE = 69.0934  # at the equator, haversine with R=3958.7613
 
@@ -361,3 +365,111 @@ def test_r2_loopback_drip_server_cancelled_within_budget(monkeypatch):
     # behavior took ~0.96 s and returned success.
     assert elapsed < 0.30 + 0.5, f'drip download ran {elapsed:.3f} s'
     assert elapsed < 0.9
+
+
+# --- R4: malformed provider data normalization + isolation ---
+
+_WEATHER_START = datetime(2026, 12, 5, 0, 0)
+_DEPARTURE = datetime(2026, 12, 6, 8, 0, tzinfo=UTC)
+
+
+def _weather_payload(hours=120, wind=16.09344, code=0, rain=0.0, showers=0.0,
+                     snowfall=0.0):
+    times = [
+        (_WEATHER_START + timedelta(hours=h)).strftime('%Y-%m-%dT%H:%M')
+        for h in range(hours)
+    ]
+    return {
+        'hourly_units': {
+            'time': 'iso8601', 'wind_speed_10m': 'km/h', 'wind_gusts_10m': 'km/h',
+            'rain': 'mm', 'showers': 'mm', 'snowfall': 'cm', 'weather_code': 'wmo code',
+        },
+        'hourly': {
+            'time': times,
+            'wind_speed_10m': [wind] * hours,
+            'wind_gusts_10m': [wind] * hours,
+            'rain': [rain] * hours,
+            'showers': [showers] * hours,
+            'snowfall': [snowfall] * hours,
+            'weather_code': [code] * hours,
+        },
+    }
+
+
+def test_r4_malformed_weather_code_is_unavailable_not_an_error():
+    series = parse_hourly(_weather_payload(code='not-a-code'))
+    assert series.weather_code == [None] * len(series.times)
+    weather = weather_at(series, _DEPARTURE)
+    assert weather is not None  # required values still usable
+    assert weather['weather_code'] is None
+
+
+@pytest.mark.parametrize('bad_wind', [-1.0, True, '12.5', float('nan'), float('inf')])
+def test_r4_invalid_required_values_become_unknown(bad_wind):
+    series = parse_hourly(_weather_payload(wind=bad_wind))
+    assert all(value is None for value in series.wind_mph)
+    assert weather_at(series, _DEPARTURE) is None
+
+
+def test_r4_invalid_rain_component_becomes_unknown():
+    # F01 preserved under normalization: a malformed rain component
+    # is Unknown, never 0.
+    series = parse_hourly(_weather_payload(rain=-0.5))
+    assert all(value is None for value in series.rain_in_hr)
+    assert weather_at(series, _DEPARTURE) is None
+
+
+def test_r4_malformed_location_isolated_successes_kept():
+    good = _weather_payload(hours=4)
+    malformed = {'hourly': ['not', 'a', 'dict']}  # parse_hourly raises
+    calls = {'count': 0}
+
+    def fake_request(method, url, **kwargs):
+        calls['count'] += 1
+        if calls['count'] == 1:
+            return _streaming_response([good] * 100)
+        return _streaming_response([malformed] * 11)
+
+    client = OpenMeteoClient()
+    locations = [(i * 0.01, 0.0) for i in range(111)]
+    with (
+        patch('planner.http_utils.requests.request', side_effect=fake_request),
+        patch('planner.http_utils.time.sleep', return_value=None),
+    ):
+        results, failures = client.fetch_detailed(
+            locations, datetime(2026, 12, 6, tzinfo=UTC),
+            datetime(2026, 12, 7, tzinfo=UTC),
+        )
+    assert len(results) == 100  # first batch survives intact
+    failed_locations = [key for f in failures for key in f['locations']]
+    assert len(failed_locations) == 11
+    assert all(f['code'] == 'invalid_provider_data' for f in failures)
+
+
+def test_r4_negative_wind_not_counted_as_coverage():
+    # Audit case: wind=-1 produced 100% coverage + weather_unknown
+    # false while risk said Unknown. Coverage must now agree.
+    route = Route(
+        id='route-1',
+        geometry=[(0.0, 0.0), (0.0, 0.8), (0.0, 1.59)],
+        distance_miles=110.0,
+        duration_seconds=7200.0,
+        provider='test',
+    )
+    checkpoints = sample_checkpoints(route, 25, _DEPARTURE)
+    payload = _weather_payload(wind=-1.0)
+    client = OpenMeteoClient()
+    with (
+        patch(
+            'planner.http_utils.requests.request',
+            return_value=_streaming_response([payload] * len(checkpoints)),
+        ),
+        patch('planner.http_utils.time.sleep', return_value=None),
+    ):
+        _frames, _ref, coverage, _warnings = attach_weather(
+            [(route, checkpoints)], _DEPARTURE, UTC, client=client
+        )
+    assert coverage['known'] == 0
+    assert coverage['ratio'] == 0.0
+    assert all(cp.weather is None for cp in checkpoints)
+    assert checkpoint_to_dict(checkpoints[0], UTC)['weather_unknown'] is True

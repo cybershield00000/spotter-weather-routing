@@ -36,6 +36,7 @@ Matching to a checkpoint ETA (task 039) follows Open-Meteo semantics:
 Missing data (task 040) is Unknown (None), never 0.
 """
 
+import math
 import os
 import time
 from dataclasses import dataclass, field
@@ -88,32 +89,67 @@ class HourlySeries:
     weather_code: list = field(default_factory=list)
 
 
+def _safe_number(value):
+    """Finite, non-negative real number, or None (R4).
+
+    Provider payloads are untrusted input: booleans, numeric
+    strings, NaN/infinity and negative values are all malformed for
+    wind/rain/snow and become Unknown (None) — the same validity
+    rule the risk engine applies — instead of being coerced by
+    ``float()`` into plausible-looking data (wind=-1 previously
+    counted as 100% coverage while risk said Unknown).
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        return None
+    return number
+
+
 def _wind_to_mph(value, unit):
-    if value is None:
+    number = _safe_number(value)
+    if number is None:
         return None
     unit = (unit or '').lower()
     if unit in ('mph', 'mp/h'):
-        return float(value)
+        return number
     if unit in ('km/h', 'kmh', 'kph'):
-        return float(value) / _KMH_PER_MPH
+        return number / _KMH_PER_MPH
     if unit in ('m/s', 'ms'):
-        return float(value) * 2.2369362920544
+        return number * 2.2369362920544
     if unit in ('kn', 'knots'):
-        return float(value) * 1.1507794480235
+        return number * 1.1507794480235
     return None  # unknown unit: Unknown, never guessed
 
 
 def _length_to_inches(value, unit):
-    if value is None:
+    number = _safe_number(value)
+    if number is None:
         return None
     unit = (unit or '').lower()
     if unit in ('inch', 'in', 'inches'):
-        return float(value)
+        return number
     if unit == 'mm':
-        return float(value) / _MM_PER_INCH
+        return number / _MM_PER_INCH
     if unit == 'cm':
-        return float(value) / _CM_PER_INCH
+        return number / _CM_PER_INCH
     return None
+
+
+def _safe_weather_code(value):
+    """Optional display field: malformed codes are unavailable (R4).
+
+    ``weather_code`` never drives risk classification, so a bad
+    value must degrade to None instead of raising ValueError and
+    turning an otherwise successful partial plan into HTTP 500.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def parse_hourly(payload):
@@ -160,8 +196,7 @@ def parse_hourly(payload):
         series.snow_in_hr.append(
             _length_to_inches(at(snowfall, index), units.get('snowfall'))
         )
-        code = at(codes, index)
-        series.weather_code.append(int(code) if code is not None else None)
+        series.weather_code.append(_safe_weather_code(at(codes, index)))
     return series
 
 
@@ -325,7 +360,20 @@ class OpenMeteoClient:
                 })
                 continue
             for (key, _coords), payload in zip(chunk, payloads, strict=False):
-                series = parse_hourly(payload)
+                # R4: isolate malformed payloads per location — one
+                # bad location must not discard the batch's (or
+                # earlier batches') successful series.
+                try:
+                    series = parse_hourly(payload)
+                except Exception:
+                    failures.append({
+                        'locations': [key],
+                        'code': 'invalid_provider_data',
+                        'message': 'Weather provider returned malformed '
+                                   'data for one location.',
+                        'retry_after_seconds': None,
+                    })
+                    continue
                 self._cache[(key[0], key[1], start_date, end_date)] = (
                     now + self.cache_ttl_seconds,
                     series,
