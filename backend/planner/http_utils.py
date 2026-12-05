@@ -23,6 +23,17 @@ F08 — deadline + Retry-After:
 - Negative, non-finite (inf/nan) or unparsable Retry-After values
   are rejected (treated as absent, falling back to exponential
   backoff) rather than producing a negative/zero busy-loop delay.
+
+R2 — total transport deadline:
+
+- A scalar ``requests`` timeout bounds connect and read *idle*
+  gaps, not the whole download: a server dripping one byte every
+  50 ms held a 0.30 s-budget call open for ~0.96 s in the re-audit.
+  Each attempt therefore streams the body in chunks and checks a
+  monotonic clock against an absolute per-attempt budget (the
+  smaller of the caller's timeout cap and the deadline's usable
+  budget); on expiry the response is closed immediately, which
+  tears down the socket instead of leaving a blocked worker.
 """
 
 import math
@@ -67,6 +78,10 @@ class Deadline:
 
     def _now(self):
         return self._clock() if self._clock is not None else time.monotonic()
+
+    def now(self):
+        """Current monotonic time on this deadline's clock."""
+        return self._now()
 
     def remaining(self):
         """Seconds until the hard end (may be negative)."""
@@ -138,6 +153,52 @@ def _retry_delay(response, attempt):
     return BACKOFF_BASE_SECONDS * (2 ** attempt)
 
 
+class _TransportDeadlineExceeded(Exception):
+    """One attempt's total transport budget expired mid-download (R2)."""
+
+
+def _request_once(method, url, *, total_seconds, clock, **kwargs):
+    """One HTTP attempt bounded by a TOTAL transport deadline (R2).
+
+    The scalar ``requests`` timeout still caps connect/idle gaps,
+    but the binding limit is ``total_seconds`` of monotonic time
+    covering connect AND body download. The body is consumed with
+    ``raw.read1`` — one underlying socket read per call, so the
+    clock check runs as data actually arrives instead of waiting
+    for a fixed-size chunk to fill (``iter_content(8192)`` blocks
+    until 8 KiB or EOF, which is exactly how a 1-byte-per-50 ms
+    drip defeated the old timeout). The response is closed the
+    moment the budget expires, tearing down the socket. The
+    materialized body is stored on the response so
+    ``.content``/``.json()`` keep working after the stream closes.
+    """
+    started = clock()
+    response = requests.request(
+        method, url, timeout=total_seconds, stream=True, **kwargs
+    )
+    chunks = []
+    try:
+        while True:
+            if clock() - started > total_seconds:
+                raise _TransportDeadlineExceeded(
+                    f'Provider response exceeded the {total_seconds:g} s '
+                    'total transport budget during download.'
+                )
+            chunk = response.raw.read1(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        if clock() - started > total_seconds:
+            raise _TransportDeadlineExceeded(
+                f'Provider response exceeded the {total_seconds:g} s '
+                'total transport budget during download.'
+            )
+    finally:
+        response.close()
+    response._content = b''.join(chunks)
+    return response
+
+
 def request_with_retries(
     method, url, *, timeout, max_retries=MAX_RETRIES, deadline=None,
     attempt_gate=None, **kwargs
@@ -159,12 +220,24 @@ def request_with_retries(
     """
     last_response = None
     last_exc = None
+    clock = deadline.now if deadline is not None else time.monotonic
     for attempt in range(max_retries + 1):
         if attempt_gate is not None:
             attempt_gate()
         effective_timeout = deadline.timeout_for(timeout) if deadline is not None else timeout
         try:
-            response = requests.request(method, url, timeout=effective_timeout, **kwargs)
+            response = _request_once(
+                method, url, total_seconds=effective_timeout, clock=clock, **kwargs
+            )
+        except _TransportDeadlineExceeded as exc:
+            # R2: the attempt's total transport budget expired. If
+            # the end-to-end deadline is also exhausted there is no
+            # room to retry — surface the structured deadline error.
+            # Otherwise it is a retryable timeout like any other.
+            if deadline is not None and deadline.usable() <= 0:
+                raise DeadlineExceededError(str(exc)) from exc
+            last_exc = requests.Timeout(str(exc))
+            last_response = None
         except (requests.Timeout, requests.ConnectionError) as exc:
             last_exc = exc
             last_response = None

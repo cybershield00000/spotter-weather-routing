@@ -5,7 +5,11 @@ the re-audited revision and passes after the fix. All provider HTTP
 is mocked or served by a local loopback server; no live quota used.
 """
 
+import itertools
 import json
+import threading
+import time as real_time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock, patch
 
 import pytest
@@ -149,6 +153,8 @@ def _streaming_response(payload, status_code=200, headers=None):
     response.json.return_value = payload
     response.content = body
     response.iter_content = lambda chunk_size=8192: iter([body])
+    reads = itertools.cycle([body, b''])
+    response.raw.read1 = lambda amt=None: next(reads)
     response.close = Mock()
     return response
 
@@ -226,3 +232,132 @@ def test_r3_cached_repeat_makes_no_upstream_attempt(monkeypatch):
     )
     assert len(starts) == 1
     assert results[0] == results[1]
+
+
+# --- R2: total transport deadline (F08) ---
+
+def test_r2_streamed_download_aborted_at_total_budget():
+    # Deterministic: each chunk advances the fake clock 0.1 s; the
+    # 0.30 s budget must abort the download instead of consuming
+    # all 20 chunks (2.0 s of fake time).
+    fake_time = _FakeTime()
+    deadline = http_utils.Deadline(0.30, clock=fake_time.monotonic)
+    closed = {'called': False}
+    remaining = {'chunks': 20}
+
+    def slow_read1(amt=None):
+        if remaining['chunks'] <= 0:
+            return b''
+        remaining['chunks'] -= 1
+        fake_time.now += 0.1
+        return b'x'
+
+    response = Mock()
+    response.status_code = 200
+    response.headers = {}
+    response.raw.read1 = slow_read1
+    response.close = Mock(side_effect=lambda: closed.__setitem__('called', True))
+
+    with (
+        patch.object(http_utils, 'time', fake_time),
+        patch('planner.http_utils.requests.request', return_value=response),
+        pytest.raises(http_utils.DeadlineExceededError),
+    ):
+        http_utils.request_with_retries(
+            'GET', 'https://example.invalid', timeout=5, deadline=deadline
+        )
+    assert closed['called']  # socket torn down, not left blocked
+    assert fake_time.now - 1000.0 <= 0.30 + 0.1  # budget + one chunk
+
+
+def test_r2_fast_response_still_materializes_body():
+    fake_time = _FakeTime()
+    deadline = http_utils.Deadline(5.0, clock=fake_time.monotonic)
+    response = _streaming_response({'ok': True})
+    with (
+        patch.object(http_utils, 'time', fake_time),
+        patch('planner.http_utils.requests.request', return_value=response),
+    ):
+        result = http_utils.request_with_retries(
+            'GET', 'https://example.invalid', timeout=5, deadline=deadline
+        )
+    assert result.status_code == 200
+    assert result._content == json.dumps({'ok': True}).encode('utf-8')
+
+
+def test_r2_plan_trip_checks_budget_between_stages():
+    # Local work between provider stages is budget-checked: a
+    # routing stage that consumes the whole budget must surface a
+    # structured deadline error, not run on into serialization.
+    from planner.services import planning
+
+    fake_time = _FakeTime()
+    deadline = http_utils.Deadline(10.0, reserve_seconds=1.0, clock=fake_time.monotonic)
+
+    def slow_routes(*args, **kwargs):
+        fake_time.now += 20.0  # routing consumed more than the budget
+        return [], []
+
+    payload = {
+        'origin': {'lat': 0.0, 'lon': 0.0},
+        'destination': {'lat': 0.0, 'lon': 1.0},
+        'departure_at': '2026-12-06T08:00:00Z',
+        'load_lb': 20000,
+        'sampling_interval_miles': 25,
+    }
+    with (
+        patch.object(planning, 'Deadline', lambda *a, **k: deadline),
+        patch.object(planning, 'get_routes', side_effect=slow_routes),
+        pytest.raises(planning.PlanError) as excinfo,
+    ):
+        planning.plan_trip(payload)
+    assert excinfo.value.code == 'deadline_exceeded'
+    assert excinfo.value.http_status == 504
+
+
+class _DripHandler(BaseHTTPRequestHandler):
+    """Sends one byte every 50 ms, 20 bytes total (audit repro)."""
+
+    def do_GET(self):
+        body = b'x' * 20
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/octet-stream')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        try:
+            for byte in body:
+                self.wfile.write(bytes([byte]))
+                self.wfile.flush()
+                real_time.sleep(0.05)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # client aborted at its deadline — expected
+
+    def log_message(self, *args):
+        pass
+
+
+def test_r2_loopback_drip_server_cancelled_within_budget(monkeypatch):
+    # Real loopback transport (no external traffic): the audited
+    # code returned HTTP 200 after ~0.957 s under a 0.30 s deadline
+    # because the scalar timeout never fired between drips.
+    monkeypatch.setenv('NO_PROXY', '127.0.0.1,localhost')
+    monkeypatch.setenv('no_proxy', '127.0.0.1,localhost')
+    server = ThreadingHTTPServer(('127.0.0.1', 0), _DripHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f'http://127.0.0.1:{server.server_address[1]}/drip'
+        deadline = http_utils.Deadline(0.30)
+        started = real_time.monotonic()
+        with pytest.raises(
+            (http_utils.DeadlineExceededError, http_utils.requests.Timeout)
+        ):
+            http_utils.request_with_retries('GET', url, timeout=0.15, deadline=deadline)
+        elapsed = real_time.monotonic() - started
+    finally:
+        server.shutdown()
+        server.server_close()
+    # Budget 0.30 s + documented scheduling tolerance; the broken
+    # behavior took ~0.96 s and returned success.
+    assert elapsed < 0.30 + 0.5, f'drip download ran {elapsed:.3f} s'
+    assert elapsed < 0.9

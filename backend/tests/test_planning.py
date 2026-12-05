@@ -4,6 +4,8 @@ Covers tasks 056-059 end-to-end through POST /api/v1/plan/ with all
 provider HTTP mocked. Live verification is task 060 (docs/E2E_EVIDENCE.md).
 """
 
+import itertools
+import json
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock, patch
 
@@ -30,6 +32,14 @@ def _mock_response(payload, status_code=200, headers=None):
     response.status_code = status_code
     response.headers = headers or {}
     response.json.return_value = payload
+    # R2: the transport reads streamed chunks under a total
+    # deadline; expose the encoded body the same way.
+    body = json.dumps(payload).encode('utf-8')
+    response.content = body
+    response.iter_content = lambda chunk_size=8192: iter([body])
+    reads = itertools.cycle([body, b''])
+    response.raw.read1 = lambda amt=None: next(reads)
+    response.close = Mock()
     return response
 
 

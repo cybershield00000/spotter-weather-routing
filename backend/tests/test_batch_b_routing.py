@@ -4,6 +4,8 @@ quota is used. Each test fails on the audited revision (a330a5e /
 feae3c3) and passes after the fix.
 """
 
+import itertools
+import json
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from unittest.mock import Mock, patch
@@ -48,6 +50,14 @@ def _mock_response(payload, status_code=200, headers=None):
     response.status_code = status_code
     response.headers = headers or {}
     response.json.return_value = payload
+    # R2: the transport reads streamed chunks under a total
+    # deadline; expose the encoded body the same way.
+    body = json.dumps(payload).encode('utf-8')
+    response.content = body
+    response.iter_content = lambda chunk_size=8192: iter([body])
+    reads = itertools.cycle([body, b''])
+    response.raw.read1 = lambda amt=None: next(reads)
+    response.close = Mock()
     return response
 
 

@@ -20,7 +20,7 @@ import math
 import os
 import uuid
 
-from planner.http_utils import Deadline
+from planner.http_utils import Deadline, DeadlineExceededError
 from planner.risk.engine import evaluate_checkpoint
 from planner.risk.recommendation import recommend, summarize_route
 from planner.routing.geocoding import GeocodingError, resolve_place
@@ -201,6 +201,26 @@ def _enrich_frames_with_risk(forecast_frames, load_lb):
     return forecast_frames
 
 
+def _check_deadline(deadline):
+    """Fail with a structured error when the budget is exhausted (R2).
+
+    Provider calls are individually bounded, but local work between
+    them (sampling, risk, ranking, serialization) must not silently
+    run past the end-to-end budget either — the hosting function
+    would be killed mid-response with no structured error at all.
+    """
+    try:
+        deadline.check()
+    except DeadlineExceededError as exc:
+        raise PlanError(
+            'deadline_exceeded',
+            'The plan request exceeded its time budget before '
+            'completing; please retry.',
+            http_status=504,
+            retry_after_seconds=exc.retry_after_seconds,
+        ) from exc
+
+
 def plan_trip(data):
     """Run the full planning pipeline for a validated payload dict.
 
@@ -235,6 +255,7 @@ def plan_trip(data):
             exc.code, str(exc), http_status=http_status,
             retry_after_seconds=exc.retry_after_seconds,
         ) from exc
+    _check_deadline(deadline)
 
     # Routes
     try:
@@ -251,6 +272,7 @@ def plan_trip(data):
             exc.code, str(exc), http_status=502,
             retry_after_seconds=exc.retry_after_seconds,
         ) from exc
+    _check_deadline(deadline)
 
     # Sample + ETAs (checkpoint cap enforced loudly, task 059)
     routes_checkpoints = []
@@ -279,6 +301,7 @@ def plan_trip(data):
     forecast_frames, forecast_reference_time, coverage, weather_warnings = (
         attach_weather(routes_checkpoints, departure_at, display_tz, deadline=deadline)
     )
+    _check_deadline(deadline)
     forecast_frames = _enrich_frames_with_risk(forecast_frames, load_lb)
 
     # Risk + summaries + ranking
@@ -351,6 +374,10 @@ def plan_trip(data):
                 'Forecast frame does not align with checkpoint locations.',
                 http_status=500,
             )
+
+    # R2: provider work must finish inside the usable budget; the
+    # reserve is for the serialization below, not for more work.
+    _check_deadline(deadline)
 
     response = {
         'request_id': uuid.uuid4().hex,
