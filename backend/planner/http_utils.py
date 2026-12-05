@@ -171,7 +171,19 @@ def _request_once(method, url, *, total_seconds, clock, **kwargs):
     moment the budget expires, tearing down the socket. The
     materialized body is stored on the response so
     ``.content``/``.json()`` keep working after the stream closes.
+
+    ``decode_content=True`` is load-bearing: requests sets
+    ``raw.decode_content = False`` (it decodes via
+    ``iter_content``/``raw.stream`` instead), so a bare ``read1``
+    returns the *encoded* wire bytes — gzip bodies from
+    Nominatim/Open-Meteo/OSRM arrived as ``\\x1f\\x8b...`` and
+    every ``.json()`` failed (post-R2 live regression). urllib3
+    decode/transport errors are mapped to the same requests
+    exceptions ``iter_content`` raises, so callers' structured
+    error handling keeps working.
     """
+    from urllib3.exceptions import DecodeError, ProtocolError, ReadTimeoutError
+
     started = clock()
     response = requests.request(
         method, url, timeout=total_seconds, stream=True, **kwargs
@@ -184,7 +196,14 @@ def _request_once(method, url, *, total_seconds, clock, **kwargs):
                     f'Provider response exceeded the {total_seconds:g} s '
                     'total transport budget during download.'
                 )
-            chunk = response.raw.read1(65536)
+            try:
+                chunk = response.raw.read1(65536, decode_content=True)
+            except DecodeError as exc:
+                raise requests.exceptions.ContentDecodingError(exc) from exc
+            except ProtocolError as exc:
+                raise requests.exceptions.ChunkedEncodingError(exc) from exc
+            except ReadTimeoutError as exc:
+                raise requests.ConnectionError(exc) from exc
             if not chunk:
                 break
             chunks.append(chunk)

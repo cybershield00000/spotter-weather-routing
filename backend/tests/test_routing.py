@@ -86,7 +86,7 @@ def _mock_response(payload, status_code=200):
     response.content = body
     response.iter_content = lambda chunk_size=8192: iter([body])
     reads = itertools.cycle([body, b''])
-    response.raw.read1 = lambda amt=None: next(reads)
+    response.raw.read1 = lambda amt=None, decode_content=None: next(reads)
     response.close = Mock()
     return response
 

@@ -158,7 +158,7 @@ def _streaming_response(payload, status_code=200, headers=None):
     response.content = body
     response.iter_content = lambda chunk_size=8192: iter([body])
     reads = itertools.cycle([body, b''])
-    response.raw.read1 = lambda amt=None: next(reads)
+    response.raw.read1 = lambda amt=None, decode_content=None: next(reads)
     response.close = Mock()
     return response
 
@@ -249,7 +249,7 @@ def test_r2_streamed_download_aborted_at_total_budget():
     closed = {'called': False}
     remaining = {'chunks': 20}
 
-    def slow_read1(amt=None):
+    def slow_read1(amt=None, decode_content=None):
         if remaining['chunks'] <= 0:
             return b''
         remaining['chunks'] -= 1
