@@ -63,10 +63,14 @@ credit card**, and one deployment serves everything from this repo:
   `postgres://...` are parsed in `settings.py`). Django admin/auth
   data would not persist — not needed for this app.
 - **Function duration:** `vercel.json` sets `maxDuration: 60` for
-  the API function (Hobby allows up to 60s). A plan request makes a
-  few provider calls (routing + weather) and normally finishes in
-  a few seconds; very long routes with many checkpoints are capped
-  by `MAX_CHECKPOINTS_PER_ROUTE` (default 500).
+  the API function. That is this project's configuration, not a
+  universal Hobby-plan maximum — Vercel's actual limits depend on
+  runtime/plan settings (see https://vercel.com/docs/functions/limitations).
+  The app's own 50 s plan budget (D17) sits under it either way.
+  A plan request makes a few provider calls (routing + weather)
+  and normally finishes in a few seconds; very long routes with
+  many checkpoints are capped by `MAX_CHECKPOINTS_PER_ROUTE`
+  (default 500).
 - **Cold starts:** the first request after idle can take a few
   seconds while the Python function spins up. The frontend already
   shows a "waking up" state with health retries.

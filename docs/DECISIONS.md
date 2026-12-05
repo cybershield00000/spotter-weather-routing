@@ -268,10 +268,11 @@ Each decision: problem, options, chosen approach, reason.
 
 ## D17. End-to-end request deadline + honest Retry-After (audit F08, Batch B)
 - Decision: one monotonic deadline per plan request
-  (`PLAN_DEADLINE_SECONDS`, default 50 s — safely under the 60 s
-  Vercel function cap — with a 2 s reserve for serialization/error
-  responses), propagated through geocoding, routing, fallback, and
-  weather. Every attempt timeout and backoff is bounded by the
+  (`PLAN_DEADLINE_SECONDS`, default 50 s — safely under this
+  project's `maxDuration: 60` Vercel configuration, which is a
+  project setting rather than a universal Hobby-plan maximum —
+  with a 2 s reserve for serialization/error responses),
+  propagated through geocoding, routing, fallback, and weather. Every attempt timeout and backoff is bounded by the
   remaining budget. `Retry-After` (seconds and HTTP-date forms) is
   honored: if it exceeds the remaining budget the request returns a
   retryable structured error carrying `retry_after_seconds` instead
@@ -346,3 +347,39 @@ Each decision: problem, options, chosen approach, reason.
   the map off-screen, order-dependent heat colors, and client
   errors masquerading as server errors all mislead the user about
   what the app actually computed.
+
+## D22. Re-audit fixes R1–R5 (independent re-audit of e2dcf2f)
+- Decision (R1/F06): route deduplication is a symmetric, complete
+  geometry comparison — every resampled point of each route must
+  lie within tolerance of the other route's polyline, in both
+  directions (grid-indexed point-to-segment distance). The earlier
+  zip(strict=False) pairing discarded the longer route's tail.
+- Decision (R3/F07): the Nominatim rate limiter is an
+  `attempt_gate` inside the retry helper, applied to EVERY
+  upstream attempt including retries after 503/429. It remains
+  per-process: serverless instances do not coordinate, so a
+  global 1 req/s aggregate is still not enforced (documented
+  limitation, not claimed solved).
+- Decision (R2/F08): each provider attempt has a TOTAL transport
+  deadline (connect + download) enforced by streamed `raw.read1`
+  reads with monotonic clock checks; on expiry the response is
+  closed. `plan_trip` also checks the budget between stages and
+  before serialization (structured 504 `deadline_exceeded`).
+  Retry-After handling (D17) is unchanged. The 60 s figure in
+  `vercel.json` is this project's `maxDuration` configuration,
+  not a universal Hobby-plan maximum.
+- Decision (R5/F13): place search is an explicit state machine
+  (idle/searching/results/selected/empty/error); provider failure
+  is an error state, never the empty-result message; Escape
+  invalidates in-flight searches like blur-outside. Covered by
+  mounted component tests (vitest + jsdom + Testing Library).
+- Decision (R4): provider weather values are normalized to finite
+  non-negative numbers (bools/strings/NaN/negative ⇒ Unknown,
+  matching the risk engine); malformed optional `weather_code`
+  degrades to unavailable; parse failures are isolated per
+  location so successful batches survive.
+- Reason: the re-audit proved each of these with counterexamples
+  against the F01–F16 fixes (11 closed, 5 partial); each fix has
+  a regression test that fails on e2dcf2f
+  (`backend/tests/test_reaudit_fixes.py`,
+  `frontend/tests/place-input.test.tsx`).

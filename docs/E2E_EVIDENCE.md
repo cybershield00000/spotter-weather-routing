@@ -6,7 +6,8 @@ OSRM demo routing, Open-Meteo weather). No secrets, no API keys
 (OSRM/Open-Meteo/Nominatim need none). Date: 2026-12-05.
 These were LIVE network calls, not mocks; mocked coverage lives in
 `backend/tests/` (154 tests after Phase 8; 229 after the F01–F16
-audit fixes — see the Batch C evidence section below).
+audit fixes; 251 after the R1–R5 re-audit fixes — see the Batch C
+and re-audit evidence sections below).
 
 ## Task 079 — browser E2E: honest status (2026-12-05)
 
@@ -149,14 +150,69 @@ phone were used**; nothing here claims otherwise.
   scripts), oxlint clean, production build green. CI runs both
   suites plus the frontend node tests on every push.
 
+## Re-audit evidence (R1–R5, 2026-12-05)
+
+An independent re-audit of commit `e2dcf2f` (11 of F01–F16 closed,
+5 partial) produced new counterexamples; fixes R1–R5 (decision
+D22) each carry a regression test that fails on `e2dcf2f`:
+
+- **R1 (F06):** late-diverging route pair (direct ~2 mi vs ~3.6 mi
+  with a 0.9 mi late detour, identical endpoints) is kept as two
+  routes in either input order; same-path/different-density still
+  dedupes. `backend/tests/test_reaudit_fixes.py`.
+- **R3 (F07):** with a fake transport UNDER the real retry
+  helper, attempt starts after 503 are spaced ≥ 1 s (previously
+  0.0/0.5/1.0 s); Retry-After 3 s dominates; cached repeats make
+  no upstream attempt. Same test file + updated
+  `test_batch_b_reliability.py`.
+- **R2 (F08):** real loopback HTTP server dripping 1 byte/50 ms:
+  a 0.30 s-budget call now aborts within budget + scheduling
+  tolerance (previously returned 200 after ~0.96 s). Plus a
+  deterministic fake-clock streamed test and a plan-stage budget
+  check test (504 `deadline_exceeded`).
+- **R5 (F13):** mounted `PlaceInput` tests (vitest + jsdom +
+  Testing Library, `frontend/tests/place-input.test.tsx`):
+  select-success shows no empty message and keeps name+coords;
+  provider failure shows an error state; empty success shows the
+  empty message; Escape and blur during a pending search keep the
+  list closed. These are DOM tests in jsdom, not a real browser.
+- **R4:** malformed `weather_code` degrades to unavailable;
+  negative/bool/string/NaN required values become Unknown; a
+  malformed location is isolated (100 good series survive);
+  negative wind no longer counts as coverage.
+- Suite totals after R1–R5: **251 backend pytest tests**, Ruff
+  clean; frontend `npm test` (4 node scripts + 6 vitest component
+  tests), oxlint clean, production build green.
+
+## Live three-route demonstration (2026-12-05)
+
+Observed live on the hosted app during the independent re-audit:
+Dallas, TX → Fort Worth, TX, departure 2026-12-05 16:56
+America/Chicago, load 20,000 lb, 25 mi interval. The app showed
+**3 routes found** with ETA weather coverage **9/9**:
+
+| Route | Provider / profile (card) | Distance | Duration |
+|---|---|---:|---:|
+| A (recommended) | OpenRouteService / truck (driving-hgv) | 32 mi | 40 min |
+| B | OpenRouteService / truck (driving-hgv) | 37 mi | 48 min |
+| C | OSRM demo / car | 36 mi | 44 min |
+
+The mixed-profile warning was displayed (car-profile comparison
+is weather-based; truck suitability not verified for C). This is
+one short trip where providers genuinely returned three distinct
+alternatives; it does not guarantee three routes for every pair —
+long trips still return 1–2 routes with honest warnings (ORS
+alternatives cap ~100 km, D15).
+
 ## Honest limits observed
 
 - OSRM demo alternatives are best-effort (1–2 routes here).
   Update 2026-12-05: ORS key configured (task 022 done); live
   Dallas→Houston returned 2 routes (ORS truck + OSRM) — ORS
   alternatives are capped at ~100 km route distance (D15), so
-  long trips get 1 ORS route + OSRM supplementation. Shortfalls
-  are always warned, never fabricated.
+  long trips get 1 ORS route + OSRM supplementation. A live
+  3-route trip (Dallas→Fort Worth) is documented above.
+  Shortfalls are always warned, never fabricated.
 - Per-point ETAs are proportional estimates
   (`timing_is_estimate: true`), disclosed in every response.
 - Weather/risk values reflect the live forecast at run time and

@@ -13,7 +13,7 @@ Report date: 2026-12-05. Status values: Verified / Pending / Blocked.
 | Health Check | Verified (hosted) | `GET https://spotter-weather-routing-rho.vercel.app/api/v1/health/` → `{"status":"ok"}` verified live 2026-12-05 (also verified locally under gunicorn) |
 | Loom Video | Pending (owner action) | Script ready (`docs/LOOM_SCRIPT.md`); owner records in their own voice (task 096) |
 | Final Commit SHA | Verified | See `git log` on GitHub for the current tip SHA (deployment + ORS fixes after `69df2f4`: `bd6f7c3`, `7e5cee5`, `fa863b6`, `c807c64`, `a330a5e`, plus docs/fix commits) |
-| Automated Tests | Verified | Backend 229 pytest passed, Ruff clean; frontend oxlint clean, node test scripts pass (`npm test`), `tsc` + Vite production build passes; GitHub Actions CI green on main (latest runs verified 2026-12-05) |
+| Automated Tests | Verified | Backend 251 pytest passed, Ruff clean; frontend oxlint clean, node test scripts + vitest component tests pass (`npm test`), `tsc` + Vite production build passes; GitHub Actions CI green on main (latest runs verified 2026-12-05) |
 | Live Integration Test | Verified | Real provider runs (OSRM/Nominatim/Open-Meteo): Dallas→Houston, LA→SF, Dallas→Denver — see `docs/E2E_EVIDENCE.md` |
 | Clean-room Restart Test (098) | Passed — 2026-12-05 | Owner approved running the test despite the execution-risk flag. Fresh clone at commit `1467e40`: backend venv + install + migrations OK, **164 pytest passed**, ruff clean, frontend `npm ci` + production build OK, `GET /api/v1/health/` returned `{"status":"ok"}`, live `POST /api/v1/plan/` Dallas→Houston returned HTTP 200 with 1 real route (238.48 mi, 11 checkpoints, OSRM); weather provider was rate-limited at that moment and honestly reported Unknown (no fabrication). Temp clone removed after the test |
 | Known Limitations | Verified (documented) | `docs/LIMITATIONS.md` |
@@ -53,15 +53,18 @@ Report date: 2026-12-05. Status values: Verified / Pending / Blocked.
 ## Requirements coverage
 
 Full matrix: `docs/TRACEABILITY.md`. Summary: R1–R9 implemented
-and tested (R2's "3 routes" is provider-dependent without the ORS
-key — shortfalls warned, never fabricated; R7/R8 verified via
-live API + production preview, real-browser pass still pending).
+and tested (R2's "3 routes" is provider-dependent — demonstrated
+live 2026-12-05 on Dallas→Fort Worth with 2 ORS HGV routes + 1
+disclosed OSRM car route; long trips still return 1–2 routes with
+honest warnings, never fabricated; R7/R8 verified via live API +
+production preview, real-browser pass still pending).
 R10 (hosted app) is live on Vercel; R11 (Loom) script is ready
 and recording is the owner's (part of task 100). R12 (budget) tracked in `TASKS.md`.
 
-Test evidence: 229 backend tests (threshold boundaries, sampling,
+Test evidence: 251 backend tests (threshold boundaries, sampling,
 timezones/DST, ranking, provider failures, security, audit
-regressions F01–F16), frontend build+lint+node tests green, live
+regressions F01–F16 and re-audit regressions R1–R4), frontend
+build+lint+node tests+vitest component tests green, live
 E2E runs in `docs/E2E_EVIDENCE.md`, QA review in
 `docs/QA_REVIEW.md` (see its post-audit correction), security
 review + secret scan in `docs/SECURITY.md`.
@@ -78,25 +81,46 @@ Decisions: `docs/DECISIONS.md` D16–D21.
 | F02 Rounding before decisions | Full precision through classification/ranking; display-only rounding (D16) | `tests/test_batch_a_regressions.py` |
 | F03 Device timezone in displays | Trip timezone passed to all formatters; tz label shown | `frontend/tests/format-timezone.test.mjs` |
 | F04 Mixed truck/car profiles unlabeled | Per-route provider/profile/timing/limitations; weather-comparison wording (D20) | `tests/test_batch_b_routing.py`, cards/popups |
-| F05 Three alternatives unproven; ORS fallback | Error-2004 single-HGV retry; mocked 3-alternative E2E (live long trips still 1–2 routes, honestly warned) | `tests/test_batch_b_routing.py`, `docs/E2E_EVIDENCE.md` |
-| F06 Fragile route dedupe | Resampled-geometry comparison with tolerance | `tests/test_batch_b_routing.py` |
-| F07 Nominatim autocomplete policy | Explicit search only + cache + per-instance rate control (D19) | `tests/test_batch_b_reliability.py`, `PlaceInput.tsx` |
-| F08 Unbounded retries/deadline | 50 s monotonic deadline (2 s reserve), Retry-After honored (D17) | `tests/test_batch_b_reliability.py` |
+| F05 Three alternatives unproven; ORS fallback | Error-2004 single-HGV retry; **live 3-route demo 2026-12-05** (Dallas→Fort Worth: 2 ORS HGV + 1 disclosed OSRM car, ETA coverage 9/9); live long trips still 1–2 routes, honestly warned | `tests/test_batch_b_routing.py`, `docs/E2E_EVIDENCE.md` |
+| F06 Fragile route dedupe | Resampled-geometry comparison with tolerance; **completed by R1** (symmetric complete comparison — re-audit found the zip pairing discarded the longer route's tail) | `tests/test_batch_b_routing.py`, `tests/test_reaudit_fixes.py` |
+| F07 Nominatim autocomplete policy | Explicit search only + cache + per-instance rate control (D19); **completed by R3** (gate applied to every attempt incl. retries) | `tests/test_batch_b_reliability.py`, `tests/test_reaudit_fixes.py`, `PlaceInput.tsx` |
+| F08 Unbounded retries/deadline | 50 s monotonic deadline (2 s reserve), Retry-After honored (D17); **completed by R2** (total transport deadline via streamed reads + plan-stage budget checks) | `tests/test_batch_b_reliability.py`, `tests/test_reaudit_fixes.py` |
 | F09 Response over hosting limit | Normalized payload + 4,000,000-byte budget, loud failure (D18) | `tests/test_batch_b_payload.py` |
 | F10 One failed weather batch discards all | Partial results kept; only failed locations Unknown | `tests/test_batch_b_reliability.py` |
 | F11 Unknown vs Low indistinguishable | Per-frame coverage; gray "?" Unknown markers; ETA vs displayed-hour coverage labeled | Backend frames + `ForecastStrip.tsx`/`HeatmapLayer.tsx` |
 | F12 Stale results unlabeled | Input-snapshot binding; "Previous result" banner/chip/popups/badge (D21) | `frontend/tests/stale-plan.test.mjs` |
-| F13 Layout stretch + late search results | Viewport-bounded desktop layout, `invalidateSize()` on resize; search invalidation on blur/select/submit (D21) | `frontend/tests/search-guard.test.mjs`, CSS/code inspection — **no real-phone test** |
+| F13 Layout stretch + late search results | Viewport-bounded desktop layout, `invalidateSize()` on resize; search invalidation on blur/select/submit (D21); **completed by R5** (explicit search states, Escape invalidation, mounted component tests) | `frontend/tests/search-guard.test.mjs`, `frontend/tests/place-input.test.tsx`, CSS/code inspection — **no real-phone test** |
 | F14 Heatmap order/duplication dependence | Per-location aggregation, max rule, "approximated corridor samples" wording (D21) | `frontend/tests/heatmap-aggregate.test.mjs` |
 | F15 Client errors → HTTP 500 | DRF statuses preserved (400/415), explicit 413, 500 + `request_id` (D21) | `tests/test_batch_c_http_errors.py` |
 | F16 Docs/evidence overstated | This summary; README/TASKS/TRACEABILITY/QA/LIMITATIONS/E2E/DECISIONS/API aligned to the deployed revision | This file set |
 
+### Re-audit follow-up (R1–R6, 2026-12-05)
+
+An independent re-audit of commit `e2dcf2f` closed 11 of F01–F16
+and found 5 partial (F06, F07, F08, F13, F16), plus new
+counterexamples. All were addressed (decision D22), each with a
+regression test that fails on `e2dcf2f`:
+
+| Finding | Fix | Evidence |
+|---|---|---|
+| R1 (F06) Dedupe discarded longer route's tail | Symmetric complete point-to-polyline comparison, both directions | `tests/test_reaudit_fixes.py` (late-divergence fixture, either order) |
+| R3 (F07) Retries bypassed geocoder rate limit | Per-attempt gate inside the retry helper; transport-level tests | `tests/test_reaudit_fixes.py`, `tests/test_batch_b_reliability.py` |
+| R2 (F08) Scalar timeout ≠ total deadline | Streamed `raw.read1` reads under an absolute per-attempt budget; plan-stage budget checks (504) | `tests/test_reaudit_fixes.py` incl. real loopback drip server |
+| R5 (F13) Search states conflated; Escape didn't invalidate | idle/searching/results/selected/empty/error states; Escape invalidates | `frontend/tests/place-input.test.tsx` (mounted, deferred responses) |
+| R4 Malformed weather data → 500 / false coverage | Finite non-negative normalization; optional-field degradation; per-location parse isolation | `tests/test_reaudit_fixes.py` |
+| R6 Completion claims overstated | This section; counts/limits aligned across docs | This file set |
+
+Also fixed: the desktop `.route-map` `min-height: 320px` cascade
+override (now mobile-scoped) and selected-route marker click
+priority at shared endpoints.
+
 Remaining honest limitations after the fixes: no real-phone test;
-the F07 rate limiter is per-instance on serverless; three-alternative
-evidence is mocked-fixture (live long trips return 1–2 routes);
-a real-browser pass is still owed before the Loom recording. The
-Loom recording and assessor repo access remain owner actions —
-neither is claimed done.
+the F07 rate limiter is per-instance on serverless (cross-instance
+coordination would need a shared store — not claimed); the live
+3-route demonstration is one short trip (Dallas→Fort Worth) —
+long trips still return 1–2 routes; a real-browser pass is still
+owed before the Loom recording. The Loom recording and assessor
+repo access remain owner actions — neither is claimed done.
 
 ## Task status 081–100 (Phase 9–10)
 
@@ -145,7 +169,7 @@ cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 cd ../frontend && npm ci && npm run lint && npm run build
 ```
 
-Expected: 229 tests pass (current suite), lint/build green, health returns
+Expected: 251 tests pass (current suite), lint/build green, health returns
 `{"status":"ok"}`. Any failure = fix in the main repo, push, and
 re-run from a fresh clone. Never commit the temp `.env`.
 

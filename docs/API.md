@@ -183,8 +183,12 @@ Deadline (F08): one 50 s monotonic budget (`PLAN_DEADLINE_SECONDS`,
 2 s reserve) bounds geocoding, routing/fallback and weather.
 `Retry-After` (seconds or HTTP-date) is never shortened; when it
 exceeds the remaining budget the error carries
-`retry_after_seconds` instead of retrying early. Weather batches
-are partial-success (F10): a failed batch makes only its locations
+`retry_after_seconds` instead of retrying early. Each provider
+attempt also has a total transport deadline (connect + download,
+streamed reads, R2/D22), and the plan pipeline checks the budget
+between stages and before serialization — exhaustion there
+returns 504 `deadline_exceeded`. Weather batches are
+partial-success (F10): a failed batch makes only its locations
 Unknown, with an accurate warning.
 
 Trimmed response excerpt (geometry/checkpoints/frames elided;
@@ -266,7 +270,8 @@ for validation). Stack traces are never returned.
 | 400 | `too_many_checkpoints` | Route would exceed the per-route checkpoint cap (500); use a larger interval — checkpoints are never silently reduced |
 | 400 | `response_too_large` | Response would exceed the 4,000,000-byte budget (F09); use a larger interval — checkpoints are never silently dropped |
 | 404 | `no_route_found` / `place_not_found` | Provider returned no route, or a place name matched nothing |
-| 502 | `provider_timeout` | Routing/geocoding provider timed out, or the 50 s request deadline was exhausted (F08) |
+| 502 | `provider_timeout` | Routing/geocoding provider timed out, or the 50 s request deadline was exhausted during a provider call (F08) |
+| 504 | `deadline_exceeded` | The 50 s request budget was exhausted between pipeline stages / before serialization (R2) |
 | 502 | `rate_limited` | Provider rate limit; includes `retry_after_seconds` when the provider's `Retry-After` exceeded the remaining budget (never retried early, F08) |
 | 502 | `auth_failed` | Routing provider rejected the API key (401/403) |
 | 502 | `provider_error` | Other routing provider failure (bad response, unreachable) |

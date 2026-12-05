@@ -184,11 +184,13 @@ if saved trips/accounts enter scope.
 
 ## Numbers to have ready
 
-- Backend: 229 pytest tests, ruff clean. Frontend: tsc + Vite
-  build + oxlint clean. CI runs both on every push.
+- Backend: 251 pytest tests, ruff clean. Frontend: tsc + Vite
+  build + oxlint clean + node/vitest tests. CI runs both on
+  every push.
 - Live E2E: Dallas→Houston (1 route, 238 mi), LA→SF (2 routes,
   tie broken by travel time), Dallas→Denver (2 routes, 795/880 mi,
-  recommendation by average risk). Details: `docs/E2E_EVIDENCE.md`.
+  recommendation by average risk), Dallas→Fort Worth (3 routes:
+  2 ORS HGV + 1 disclosed OSRM car). Details: `docs/E2E_EVIDENCE.md`.
 - Evaluation weights: 40% logic / 40% UI+map / 15% code quality /
   5% docs+video — effort was allocated accordingly (risk engine
   and map first, polish second).

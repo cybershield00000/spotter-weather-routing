@@ -49,8 +49,9 @@ MAX_PLACE_NAME_LENGTH = 200
 # never a silent reduction of the checkpoint count.
 MAX_CHECKPOINTS_PER_ROUTE = int(os.environ.get('MAX_CHECKPOINTS_PER_ROUTE', '500'))
 # F08: overall monotonic budget for one plan request, safely under
-# the 60 s Vercel function cap (vercel.json maxDuration). The last
-# RESERVE seconds are kept for serialization / error responses.
+# this project's maxDuration: 60 Vercel configuration (a project
+# setting, not a universal Hobby maximum). The last RESERVE
+# seconds are kept for serialization / error responses.
 PLAN_BUDGET_SECONDS = float(os.environ.get('PLAN_DEADLINE_SECONDS', '50'))
 PLAN_RESERVE_SECONDS = float(os.environ.get('PLAN_DEADLINE_RESERVE_SECONDS', '2'))
 # F09: documented response byte budget, safely under Vercel's

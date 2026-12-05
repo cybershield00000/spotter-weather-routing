@@ -20,6 +20,20 @@ findings were fixed before commit; Medium items fixed or documented.
 > with this correction. Current totals: **229 backend pytest
 > tests**, frontend node test scripts (`npm test`), Ruff/oxlint
 > clean, production build green, CI green on main.
+>
+> **Second correction (2026-12-05, re-audit of `e2dcf2f`):** an
+> independent re-audit then closed 11 of F01–F16 and proved 5
+> partial (F06 tail-discarding dedupe, F07 retries bypassing the
+> rate limiter, F08 scalar timeout ≠ total deadline, F13 search
+> states/Escape, F16 overstated claims), plus malformed-weather
+> robustness gaps. Those are fixed as R1–R6 (decision D22) with
+> regression tests that fail on `e2dcf2f`
+> (`backend/tests/test_reaudit_fixes.py`,
+> `frontend/tests/place-input.test.tsx`). Current totals: **251
+> backend pytest tests**, frontend node scripts + vitest
+> component tests, Ruff/oxlint clean, production build green.
+> Still not claimed: real-phone verification, cross-instance
+> geocoder rate coordination, three routes on long trips.
 
 ## Findings
 

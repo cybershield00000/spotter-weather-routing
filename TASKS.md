@@ -165,6 +165,33 @@ Still owed (owner actions, unchanged): real-browser pass, Loom
 recording (096/100), assessor repo access, submission (100).
 No real-phone test has been run.
 
+## Re-audit follow-up (R1–R6, 2026-12-05)
+
+An independent re-audit of `e2dcf2f` closed 11 of F01–F16 and
+found 5 partial. Fixes (decision D22, evidence in
+`docs/DELIVERY.md`):
+
+- R1 (F06): symmetric complete geometry dedupe (no discarded tail).
+- R3 (F07): geocoder rate gate on every attempt incl. retries
+  (still per-instance across serverless — documented limitation).
+- R2 (F08): total per-attempt transport deadline (streamed reads)
+  + plan-stage budget checks.
+- R5 (F13): explicit place-search states; Escape invalidation;
+  mounted component tests (vitest/jsdom).
+- R4: malformed weather data normalized/isolated; coverage
+  consistent with risk-valid weather.
+- R6 (F16): docs aligned (this update); live 3-route
+  Dallas→Fort Worth demo recorded in `docs/E2E_EVIDENCE.md`.
+- Secondary: desktop `.route-map` min-height cascade fixed
+  (mobile-scoped); selected-route markers render on top.
+
+Current status after R1–R6: **251 backend pytest tests passing**,
+ruff clean; frontend oxlint clean, node test scripts + 6 vitest
+component tests passing (`npm test`, in CI), production build
+green. Still owed (owner actions, unchanged): real-browser pass,
+Loom recording (096/100), assessor repo access, submission (100).
+No real-phone test has been run.
+
 ## Time log
 - 2026-12-05: Phase 1 docs & environment check (session 1)
 - 2026-12-05: Phase 2 backend/frontend foundation (session 2)
@@ -178,3 +205,4 @@ No real-phone test has been run.
 - 2026-12-05: Phase 10 docs + delivery prep (session 7; clean-room 098 passed with owner approval)
 - 2026-12-05: Deployment + ORS key + live fixes (Vercel live, 022/087/088/090 done; ORS host migration + alternatives cap fix, D15)
 - 2026-12-05: Audit fixes F01–F16 (Batches A–C: decision correctness, routing/provider reliability, UI/API/docs; 229 backend tests + frontend node tests)
+- 2026-12-05: Re-audit fixes R1–R6 (complete dedupe, per-attempt rate gate, total transport deadline, search states + component tests, weather normalization, docs; 251 backend tests + frontend node/vitest tests)

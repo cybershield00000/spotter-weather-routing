@@ -93,9 +93,10 @@ reports, or driver judgment.
   (validation, caps, batching, caching) but a traffic spike could
   still trip this platform rule.
 - Worst-case plan latency: a single plan request is bounded by a
-  50 s end-to-end deadline (D17) before returning a structured
-  error or Unknown-weather result (typical: ~5 s). The frontend
-  times out after 120 s with an explanatory message.
+  50 s end-to-end deadline (D17) with a total transport deadline
+  per provider attempt (streamed reads, R2/D22) before returning
+  a structured error or Unknown-weather result (typical: ~5 s).
+  The frontend times out after 120 s with an explanatory message.
 - Free-tier CPU/RAM (shared vCPU, 512 MB) limits concurrency;
   gunicorn runs 2 workers. This is assessment-scale capacity.
 
@@ -108,13 +109,15 @@ reports, or driver judgment.
   tile rendering, marker clicks, slider smoothness, real-device
   mobile layout — still needs a real-browser pass before the Loom
   recording.
-- **Frontend tests are node scripts, not a full runner.** There is
-  no Vitest/Playwright setup; the audit regressions that are pure
-  logic (timezone formatting F03, stale-plan detection F12,
-  search-result guarding F13, heatmap aggregation F14) are covered
-  by plain Node test scripts in `frontend/tests/` (`npm test`,
-  also in CI). DOM/browser behavior itself is not covered by
-  automated tests. Backend logic is covered by 229 pytest tests.
+- **Frontend tests: node scripts + one component suite.** Pure
+  logic regressions (timezone formatting F03, stale-plan
+  detection F12, search-result guarding F13, heatmap aggregation
+  F14) are covered by plain Node test scripts in
+  `frontend/tests/`. Since R5 there is also a vitest + jsdom +
+  Testing Library suite with mounted `PlaceInput` tests
+  (deferred responses: select/empty/error/Escape/blur). There is
+  still no Playwright/real-browser automation; jsdom is not a
+  real browser. Backend logic is covered by 251 pytest tests.
 - Provider behavior is tested with fixtures/mocks plus live
   spot-checks; live weather values are time-dependent and cannot
   be regression-tested deterministically.
@@ -122,22 +125,27 @@ reports, or driver judgment.
   2026-12-05 on Vercel Hobby
   (https://spotter-weather-routing-rho.vercel.app). Vercel limits
   apply: ephemeral `/tmp` SQLite per instance (stateless flow),
-  60 s function cap, cold starts after idle. The real-browser
-  pass above is still owed.
+  `maxDuration: 60` as configured for this project in
+  `vercel.json` (a project setting, not a universal Hobby-plan
+  maximum — platform limits vary by runtime/plan), cold starts
+  after idle. The real-browser pass above is still owed.
 - **No real-phone test has been run.** Mobile layout (stacked
   column, 55svh map) is verified by CSS/code inspection only.
-- **Geocoding rate control is per-instance (F07/D19).** Explicit
-  search + caching + a per-instance limiter bound each serverless
-  instance's Nominatim traffic, but instances do not share memory,
-  so a global 1 request/second aggregate across instances is not
-  enforced. Assessment-scale traffic makes this acceptable; it is
-  not claimed solved.
-- **Three-alternative evidence is mocked-fixture** (see
-  `docs/E2E_EVIDENCE.md`): live long trips return 1–2 routes (ORS
-  alternatives cap ~100 km; OSRM best-effort) with honest
-  warnings. No live three-route capture exists yet.
+- **Geocoding rate control is per-instance (F07/D19, R3/D22).**
+  Explicit search + caching + a per-attempt limiter (retries
+  included) bound each serverless instance's Nominatim traffic,
+  but instances do not share memory, so a global 1 request/second
+  aggregate across instances is not enforced. Assessment-scale
+  traffic makes this acceptable; it is not claimed solved.
+- **Three alternatives are provider-dependent** (see
+  `docs/E2E_EVIDENCE.md`): one live short trip (Dallas→Fort
+  Worth, 2026-12-05) returned 3 genuine routes; live long trips
+  return 1–2 routes (ORS alternatives cap ~100 km; OSRM
+  best-effort) with honest warnings. Three routes are never
+  fabricated to fill the count.
 - **Budgets are enforced, not unlimited:** one plan request has a
-  50 s end-to-end deadline (2 s reserve, D17) and a 4,000,000-byte
+  50 s end-to-end deadline (2 s reserve, D17) with total
+  per-attempt transport deadlines (R2/D22) and a 4,000,000-byte
   response budget (D18); trips that exceed them fail loudly with a
   structured error instead of silently dropping checkpoints.
 

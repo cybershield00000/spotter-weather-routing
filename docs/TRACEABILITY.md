@@ -27,8 +27,15 @@ Post-delivery audit fixes (F01–F16, Batches A–C, 2026-12-05):
 decision precision + missing-data semantics (D16), end-to-end
 deadline + Retry-After (D17), normalized payload + byte budget
 (D18), explicit geocode search (D19), per-route provenance (D20),
-stale-result/layout/heatmap/HTTP-error rules (D21). Per-finding
-evidence table: `docs/DELIVERY.md`. Current totals: 229 backend
-pytest tests + frontend node test scripts, CI green on main.
-Still owed before submission: real-browser pass, Loom recording
-(owner), assessor repo access (owner).
+stale-result/layout/heatmap/HTTP-error rules (D21). Independent
+re-audit of `e2dcf2f` (11 closed, 5 partial) followed by R1–R6
+fixes (D22): complete symmetric dedupe, per-attempt geocoder
+rate gate, total transport deadline, explicit search states +
+component tests, weather-data normalization, docs alignment.
+Live 3-route demonstration (Dallas→Fort Worth, 2 ORS HGV + 1
+disclosed OSRM car) recorded in `docs/E2E_EVIDENCE.md`.
+Per-finding evidence table: `docs/DELIVERY.md`. Current totals:
+251 backend pytest tests + frontend node/vitest tests, CI green
+on main. Still owed before submission: real-browser pass, Loom
+recording (owner), assessor repo access (owner). No real-phone
+verification is claimed.
