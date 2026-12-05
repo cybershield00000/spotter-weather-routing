@@ -2,8 +2,13 @@ import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import { useMap } from 'react-leaflet'
 import type { ForecastPoint } from '../types/api'
+import {
+  aggregateHeatmapPoints,
+  type AggregatedHeatmapPoint,
+  type HeatmapMetric,
+} from './heatmapAggregate'
 
-export type HeatmapMetric = 'risk' | 'wind' | 'rain' | 'snow'
+export type { HeatmapMetric }
 
 /**
  * Weather heatmap (task 069): a custom canvas Leaflet layer fed ONLY by
@@ -19,24 +24,15 @@ export type HeatmapMetric = 'risk' | 'wind' | 'rain' | 'snow'
  * as distinct gray ringed markers, never skipped — previously both
  * Unknown and Low (intensity 0) rendered as nothing, so missing data
  * looked exactly like calm weather. Low now draws at the low end of
- * the color scale. The visual blend between points is an estimate
- * limited to the trip corridors where checkpoints exist; it is not a
- * full-area forecast.
+ * the color scale.
+ * F14: samples are aggregated per location before drawing (max of the
+ * known samples at a shared location — see heatmapAggregate.ts), so
+ * reordering points or duplicating a route cannot change the color
+ * meaning at a location. The blobs are approximated corridor samples
+ * around real checkpoints, not an interpolated full-area forecast;
+ * the visual blend between neighboring checkpoints is only a
+ * rendering estimate along the trip corridors.
  */
-function intensity(point: ForecastPoint, metric: HeatmapMetric): number | null {
-  if (metric === 'risk') {
-    return point.risk.score === null ? null : point.risk.score / 4
-  }
-  if (!point.weather) return null
-  switch (metric) {
-    case 'wind':
-      return Math.min(point.weather.wind_mph / 55, 1)
-    case 'rain':
-      return Math.min(point.weather.rain_in_hr / 1.0, 1)
-    case 'snow':
-      return Math.min(point.weather.snow_in_hr / 3.0, 1)
-  }
-}
 
 // Blue -> green -> yellow -> orange -> red, matching the legend gradient.
 function colorFor(value: number): string {
@@ -61,12 +57,11 @@ function colorFor(value: number): string {
 
 class HeatmapCanvasLayer extends L.Layer {
   private canvas: HTMLCanvasElement | null = null
-  private points: ForecastPoint[] = []
-  private metric: HeatmapMetric = 'risk'
+  private points: AggregatedHeatmapPoint[] = []
 
   setData(points: ForecastPoint[], metric: HeatmapMetric) {
-    this.points = points
-    this.metric = metric
+    // F14: aggregate repeated/shared locations before drawing.
+    this.points = aggregateHeatmapPoints(points, metric)
     this.draw()
   }
 
@@ -99,7 +94,7 @@ class HeatmapCanvasLayer extends L.Layer {
     ctx.clearRect(0, 0, size.x, size.y)
     const radius = 46
     for (const point of this.points) {
-      const value = intensity(point, this.metric)
+      const value = point.value
       const pixel = map.latLngToContainerPoint([point.lat, point.lon])
       if (
         pixel.x < -radius || pixel.y < -radius ||

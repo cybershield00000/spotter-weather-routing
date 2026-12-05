@@ -1,12 +1,42 @@
 /* RouteShield layout & components (tasks 061-062, 068, 071-073).
    Desktop: top bar + side panel + large map + forecast strip.
    Mobile (< 860px): single column, panel stacks above the map,
-   no horizontal scroll (task 072). */
+   no horizontal scroll (task 072).
+   F13: on desktop the app area is bounded to the viewport height;
+   the sidebar scrolls independently and the map + forecast strip
+   keep a stable, usable size instead of stretching the page. */
 
 .app {
   display: flex;
   flex-direction: column;
   min-height: 100svh;
+}
+
+@media (min-width: 861px) {
+  .app {
+    height: 100svh;
+    overflow: hidden;
+  }
+
+  .layout {
+    min-height: 0;
+  }
+
+  .side-panel {
+    min-height: 0;
+  }
+
+  .map-area {
+    min-height: 0;
+  }
+
+  .route-map {
+    min-height: 0;
+  }
+
+  .forecast-strip {
+    flex: none;
+  }
 }
 
 /* ---------- Top bar ---------- */
@@ -334,6 +364,43 @@
 .partial-data ul {
   margin: 8px 0 0;
   padding-left: 18px;
+}
+
+/* F12: previous-result labeling (sidebar banner + map chip + popups). */
+.stale-banner {
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  font-size: 14px;
+  color: #92400e;
+}
+
+.map-stale-chip {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #92400e;
+  z-index: 600;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.popup-stale {
+  font-size: 12px;
+  font-weight: 600;
+  color: #92400e;
+  margin-top: 4px;
 }
 
 /* ---------- Route cards ---------- */

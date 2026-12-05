@@ -28,9 +28,26 @@ interface RouteMapProps {
   heatmapPoints: ForecastPoint[]
   heatmapMetric: HeatmapMetric
   showHeatmap: boolean
+  // F12: plan belongs to earlier inputs; popups must say so.
+  stale?: boolean
 }
 
 const US_CENTER: [number, number] = [39.5, -98.35]
+
+// F13: Leaflet must recompute its size when the layout bounds the
+// map container (desktop viewport-height app area, window resizes,
+// sidebar content changes). Without this the tile grid and heatmap
+// canvas keep stale dimensions.
+function MapResizeWatcher() {
+  const map = useMap()
+  useEffect(() => {
+    const container = map.getContainer()
+    const observer = new ResizeObserver(() => map.invalidateSize())
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [map])
+  return null
+}
 
 // Keeps the map fitted to the current routes without recreating it.
 function FitBounds({ plan }: { plan: PlanResponse | null }) {
@@ -53,12 +70,14 @@ function CheckpointPopup({
   timezone,
   route,
   routeIndex,
+  stale,
 }: {
   checkpoint: Checkpoint
   loadLb: number
   timezone: string
   route: RouteOption
   routeIndex: number
+  stale: boolean
 }) {
   const weather = checkpoint.weather
   return (
@@ -66,6 +85,11 @@ function CheckpointPopup({
       <strong>
         {routeLabel(routeIndex)} checkpoint at {formatMiles(checkpoint.distance_miles)}
       </strong>
+      {stale && (
+        <p className="popup-stale">
+          Previous result — not recalculated for current inputs.
+        </p>
+      )}
       <dl>
         <div>
           <dt>Route</dt>
@@ -120,6 +144,7 @@ function RouteMap({
   heatmapPoints,
   heatmapMetric,
   showHeatmap,
+  stale = false,
 }: RouteMapProps) {
   const selectedIndex = useMemo(() => {
     if (!plan) return -1
@@ -139,6 +164,7 @@ function RouteMap({
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         maxZoom={19}
       />
+      <MapResizeWatcher />
       <FitBounds plan={plan} />
       {plan && (
         <HeatmapLayer
@@ -164,9 +190,19 @@ function RouteMap({
           >
             <Popup>
               {routeLabel(index)} — {formatMiles(route.distance_miles)}
-              {recommended ? ' (Recommended)' : ''}
+              {recommended
+                ? stale
+                  ? ' (Recommended — previous result)'
+                  : ' (Recommended)'
+                : ''}
               <br />
               {providerLabel(route.provider)} · {route.vehicle_profile}
+              {stale && (
+                <>
+                  <br />
+                  Previous result — not recalculated for current inputs.
+                </>
+              )}
             </Popup>
           </Polyline>
         )
@@ -193,6 +229,7 @@ function RouteMap({
                   timezone={plan.departure_timezone}
                   route={route}
                   routeIndex={index}
+                  stale={stale}
                 />
               </Popup>
             </CircleMarker>

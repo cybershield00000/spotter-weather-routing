@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { PlaceInputValue, PlanRequest } from '../types/api'
 import { defaultTimezone, timezoneOptions } from '../utils/format'
 import PlaceInput from './PlaceInput'
@@ -7,6 +7,9 @@ interface TripFormProps {
   loading: boolean
   serverFieldErrors?: Record<string, string>
   onSubmit: (request: PlanRequest) => void
+  // F12: reports the form's current inputs on every change so the App
+  // can tell whether a displayed result still matches them.
+  onInputsChange?: (request: PlanRequest) => void
 }
 
 function todayPlusOneHour(): { date: string; time: string } {
@@ -22,6 +25,7 @@ export default function TripForm({
   loading,
   serverFieldErrors,
   onSubmit,
+  onInputsChange,
 }: TripFormProps) {
   const initial = todayPlusOneHour()
   const [originText, setOriginText] = useState('')
@@ -34,6 +38,28 @@ export default function TripForm({
   const [load, setLoad] = useState('20000')
   const [interval, setInterval] = useState(25)
   const [errors, setErrors] = useState<Record<string, string>>({})
+
+  // F12: keep the App informed of the current (possibly edited)
+  // inputs so a previous result can be labeled stale.
+  useEffect(() => {
+    onInputsChange?.({
+      origin: originValue,
+      destination: destinationValue,
+      departure_at: `${date}T${time}:00`,
+      departure_timezone: timezone,
+      load_lb: Number(load),
+      sampling_interval_miles: interval,
+    })
+  }, [
+    originValue,
+    destinationValue,
+    date,
+    time,
+    timezone,
+    load,
+    interval,
+    onInputsChange,
+  ])
 
   function validate(): Record<string, string> {
     const next: Record<string, string> = {}

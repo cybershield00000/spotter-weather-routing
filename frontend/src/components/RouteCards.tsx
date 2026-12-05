@@ -13,6 +13,8 @@ interface RouteCardsProps {
   plan: PlanResponse
   selectedRouteId: string | null
   onSelect: (routeId: string) => void
+  // F12: result belongs to earlier inputs (see App stale banner).
+  stale?: boolean
 }
 
 function RouteCard({
@@ -21,6 +23,7 @@ function RouteCard({
   recommended,
   selected,
   timezone,
+  stale,
   onSelect,
 }: {
   route: RouteOption
@@ -28,6 +31,7 @@ function RouteCard({
   recommended: boolean
   selected: boolean
   timezone: string
+  stale: boolean
   onSelect: () => void
 }) {
   const color = routeColor(index)
@@ -42,7 +46,11 @@ function RouteCard({
       <span className="route-card-header">
         <span className="route-swatch" style={{ background: color }} aria-hidden="true" />
         <span className="route-name">{routeLabel(index)}</span>
-        {recommended && <span className="badge badge-recommended">Recommended</span>}
+        {recommended && (
+          <span className="badge badge-recommended">
+            {stale ? 'Recommended (previous result)' : 'Recommended'}
+          </span>
+        )}
         {!route.eligible && <span className="badge badge-ineligible">Not eligible</span>}
       </span>
       <span className="route-stats">
@@ -108,7 +116,7 @@ function RouteCard({
   )
 }
 
-export default function RouteCards({ plan, selectedRouteId, onSelect }: RouteCardsProps) {
+export default function RouteCards({ plan, selectedRouteId, onSelect, stale = false }: RouteCardsProps) {
   return (
     <section className="route-cards" aria-label="Route comparison">
       <h2>
@@ -133,6 +141,7 @@ export default function RouteCards({ plan, selectedRouteId, onSelect }: RouteCar
             recommended={route.id === plan.recommended_route_id}
             selected={route.id === selectedRouteId}
             timezone={plan.departure_timezone}
+            stale={stale}
             onSelect={() => onSelect(route.id)}
           />
         ))}

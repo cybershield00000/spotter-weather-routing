@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { fetchGeocode } from '../services/api'
 import type { GeocodeCandidate, PlaceInputValue } from '../types/api'
+import { shouldAcceptSearchResult } from '../utils/searchGuard'
 
 interface PlaceInputProps {
   label: string
@@ -22,6 +23,13 @@ interface PlaceInputProps {
  * check) and a late result never reopens the list after the field
  * loses focus. Free text is still accepted (the backend geocodes
  * place names on submit).
+ *
+ * F13: blur-outside, selection, and form submit (which moves focus
+ * to the submit button, i.e. outside this container) all invalidate
+ * any in-flight search — abort + request-id bump — and the response
+ * handler additionally requires focus to still be inside the field
+ * (utils/searchGuard.ts). A delayed response therefore cannot
+ * reopen the suggestion list after the user has moved on.
  */
 export default function PlaceInput({
   label,
@@ -51,6 +59,14 @@ export default function PlaceInput({
     }
   }, [])
 
+  // F13: invalidate any in-flight search so its (possibly delayed)
+  // response can never be accepted afterwards.
+  function invalidateSearch() {
+    abortRef.current?.abort()
+    requestIdRef.current += 1
+    setSearching(false)
+  }
+
   function handleTextChange(text: string) {
     // F07: typing only updates the text — no upstream request, no
     // debounce timer. Any previous results are stale for the new
@@ -76,16 +92,26 @@ export default function PlaceInput({
     setSearching(true)
     fetchGeocode(query, controller.signal)
       .then((result) => {
-        if (requestId !== requestIdRef.current) return // superseded
+        // F13: drop superseded requests and any result that lands
+        // after the user left the field — never reopen the list.
+        if (
+          !shouldAcceptSearchResult({
+            requestId,
+            currentRequestId: requestIdRef.current,
+            focused: focusedRef.current,
+          })
+        ) {
+          return
+        }
         setCandidates(result.candidates)
         setSearched(true)
         setHighlighted(result.candidates.length > 0 ? 0 : -1)
-        // Never reopen after the user has left the field.
-        if (focusedRef.current) setOpen(result.candidates.length > 0)
+        setOpen(result.candidates.length > 0)
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return
         if (requestId !== requestIdRef.current) return
+        if (!focusedRef.current) return
         setCandidates([])
         setOpen(false)
         setSearched(true)
@@ -96,6 +122,8 @@ export default function PlaceInput({
   }
 
   function handleSelect(candidate: GeocodeCandidate) {
+    // F13: selection invalidates any other in-flight search.
+    invalidateSearch()
     onChange(candidate.name, { lat: candidate.lat, lon: candidate.lon })
     setCandidates([])
     setOpen(false)
@@ -132,9 +160,12 @@ export default function PlaceInput({
       }}
       onBlur={(e) => {
         // Keep the list open while focus stays inside (keyboard users
-        // tabbing from the input to a candidate button).
+        // tabbing from the input to a candidate button). Leaving the
+        // container — including clicking the trip form's submit
+        // button — invalidates any in-flight search (F13).
         if (!containerRef.current?.contains(e.relatedTarget as Node)) {
           focusedRef.current = false
+          invalidateSearch()
           setOpen(false)
         }
       }}

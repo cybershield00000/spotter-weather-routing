@@ -12,6 +12,7 @@ import {
 } from './types/api'
 import { RISK_COLORS, RISK_LABELS } from './utils/format'
 import { framePoints } from './utils/forecast'
+import { isPlanStale } from './utils/stalePlan'
 import './App.css'
 
 type AppState = 'initial' | 'loading' | 'success' | 'empty' | 'error'
@@ -40,6 +41,11 @@ function App() {
   const [showHeatmap, setShowHeatmap] = useState(true)
   const [backendStatus, setBackendStatus] = useState<BackendStatus>('checking')
   const [loadingSeconds, setLoadingSeconds] = useState(0)
+  // F12: snapshot of the inputs that produced the current plan, and
+  // the form's live inputs. When they diverge (or a replanning is
+  // pending/failed), the displayed result is labeled as previous.
+  const [submittedInputs, setSubmittedInputs] = useState<PlanRequest | null>(null)
+  const [currentInputs, setCurrentInputs] = useState<PlanRequest | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const timedOutRef = useRef(false)
 
@@ -91,6 +97,7 @@ function App() {
       controller.abort()
     }, PLAN_TIMEOUT_MS)
     setState('loading')
+    setSubmittedInputs(request)
     setLoadingSeconds(0)
     setErrorMessage('')
     setServerFieldErrors(undefined)
@@ -130,6 +137,10 @@ function App() {
     setSelectedRouteId(routeId)
   }, [])
 
+  const handleInputsChange = useCallback((request: PlanRequest) => {
+    setCurrentInputs(request)
+  }, [])
+
   const heatmapPoints = useMemo(() => {
     if (!plan) return []
     // F09: join once-sent locations with the frame's compact values.
@@ -139,6 +150,17 @@ function App() {
   const partialData =
     plan !== null &&
     (plan.warnings.length > 0 || plan.weather_coverage.ratio < 1)
+
+  // F12: the visible result is stale when the form inputs no longer
+  // match the submitted snapshot, while a replanning is in flight, or
+  // after a failed replanning. It stays visible but clearly labeled
+  // as a previous result (banner + map chip + popup/badge wording).
+  const stale =
+    plan !== null &&
+    (state === 'loading' ||
+      state === 'error' ||
+      isPlanStale(submittedInputs, currentInputs))
+  const showResult = plan !== null && plan.routes.length > 0 && state !== 'initial'
 
   return (
     <div className="app">
@@ -166,6 +188,7 @@ function App() {
             loading={state === 'loading'}
             serverFieldErrors={serverFieldErrors}
             onSubmit={handleSubmit}
+            onInputsChange={handleInputsChange}
           />
           {state === 'loading' && (
             <p className="status-message" role="status">
@@ -191,8 +214,20 @@ function App() {
               a different departure time.
             </p>
           )}
-          {plan && state === 'success' && (
+          {showResult && plan && (
             <>
+              {stale && (
+                <div className="stale-banner" role="status">
+                  <strong>
+                    Previous result — not recalculated for current inputs.
+                  </strong>{' '}
+                  {state === 'loading'
+                    ? 'A new plan is being calculated; the routes below are from the previous request.'
+                    : state === 'error'
+                      ? 'The latest planning attempt failed; the routes below are from the previous successful request.'
+                      : 'The trip inputs have changed since this result was calculated. Press “Find Safest Route” to recalculate.'}
+                </div>
+              )}
               {partialData && (
                 <div className="partial-data" role="status">
                   <strong>
@@ -217,6 +252,7 @@ function App() {
                 plan={plan}
                 selectedRouteId={selectedRouteId}
                 onSelect={handleSelectRoute}
+                stale={stale}
               />
               <div className="risk-legend" aria-label="Risk level legend">
                 <h3>Checkpoint risk</h3>
@@ -251,7 +287,13 @@ function App() {
             heatmapPoints={heatmapPoints}
             heatmapMetric={metric}
             showHeatmap={showHeatmap}
+            stale={stale}
           />
+          {stale && (
+            <div className="map-stale-chip" role="status">
+              Previous result — not recalculated for current inputs
+            </div>
+          )}
           {state === 'initial' && (
             <div className="map-empty-hint">
               <h2>Find the safest route for your load</h2>
@@ -262,7 +304,7 @@ function App() {
               </p>
             </div>
           )}
-          {plan && state === 'success' && (
+          {showResult && plan && (
             <ForecastStrip
               frames={plan.forecast_frames}
               frameIndex={frameIndex}

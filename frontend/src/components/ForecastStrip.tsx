@@ -145,8 +145,10 @@ export default function ForecastStrip({
         </p>
       )}
       <p className="forecast-note">
-        Heatmap shows forecast weather at the selected hour along the trip
-        corridors (interpolated between checkpoints — an estimate). The
+        Heatmap shows approximated corridor samples: forecast weather at
+        the selected hour at each checkpoint along the trip corridors
+        (shared locations aggregated; the blend between neighboring
+        checkpoints is a visual estimate, not a full-area forecast). The
         route recommendation is based on weather at each checkpoint&apos;s
         arrival time and does not change when this slider moves.
       </p>
