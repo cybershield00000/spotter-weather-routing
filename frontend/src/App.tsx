@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ForecastStrip from './components/ForecastStrip'
+import MapLocationPicker from './components/MapLocationPicker'
 import PlanNotes from './components/PlanNotes'
 import RouteCards from './components/RouteCards'
 import TripEditor from './components/TripEditor'
 import TripForm from './components/TripForm'
+import useLocationPicker from './hooks/useLocationPicker'
 import RouteMap from './map/RouteMap'
 import type { HeatmapMetric } from './map/HeatmapLayer'
 import { fetchHealth, fetchPlan } from './services/api'
@@ -11,10 +13,12 @@ import {
   ApiError,
   type PlanRequest,
   type PlanResponse,
+  type PlaceInputValue,
 } from './types/api'
 import { RISK_COLORS, RISK_LABELS } from './utils/format'
 import { framePoints } from './utils/forecast'
 import { isPlanStale } from './utils/stalePlan'
+import { placeCoordinates, type Coordinates, type PlaceTarget, type TripPlaces } from './utils/locations'
 import {
   PLAN_TIMEOUT_MESSAGE,
   backendStatusText,
@@ -48,6 +52,17 @@ function App() {
   const [backendStatus, setBackendStatus] = useState<BackendStatus>('checking')
   const [loadingSeconds, setLoadingSeconds] = useState(0)
   const [tripExpanded, setTripExpanded] = useState(true)
+  const [places, setPlaces] = useState<TripPlaces>({
+    origin: { text: '', value: '' },
+    destination: { text: '', value: '' },
+  })
+  const { selection, selectionRef, open: openPicker, close: closePicker, choosePoint, locate } = useLocationPicker()
+  const originMapButtonRef = useRef<HTMLButtonElement>(null)
+  const destinationMapButtonRef = useRef<HTMLButtonElement>(null)
+  const pickerHeadingRef = useRef<HTMLHeadingElement>(null)
+  const returnFocusRef = useRef<PlaceTarget | null>(null)
+  const mapCenterRef = useRef<Coordinates>({ lat: 39.5, lon: -98.35 })
+  const selectionTarget = selection?.target
   // F12: snapshot of the inputs that produced the current plan, and
   // the form's live inputs. When they diverge (or a replanning is
   // pending/failed), the displayed result is labeled as previous.
@@ -59,12 +74,24 @@ function App() {
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
-    if (state === 'success' && plan?.routes.length && !tripExpanded) {
+    if (state === 'success' && plan?.routes.length && !tripExpanded && !selectionTarget) {
       // The submit button is now in the collapsed editor. Move keyboard
       // focus to the results instead of leaving it inside hidden content.
       resultsHeadingRef.current?.focus({ preventScroll: true })
     }
-  }, [state, plan, tripExpanded])
+  }, [state, plan, tripExpanded, selectionTarget])
+
+  useEffect(() => {
+    if (selectionTarget) {
+      pickerHeadingRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+      pickerHeadingRef.current?.focus({ preventScroll: true })
+    } else if (returnFocusRef.current) {
+      const field = returnFocusRef.current === 'origin' ? originMapButtonRef : destinationMapButtonRef
+      returnFocusRef.current = null
+      field.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+      field.current?.focus({ preventScroll: true })
+    }
+  }, [selectionTarget])
 
   useEffect(() => {
     let cancelled = false
@@ -105,6 +132,8 @@ function App() {
   }, [state])
 
   const handleSubmit = useCallback(async (request: PlanRequest) => {
+    returnFocusRef.current = null
+    closePicker()
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
@@ -127,7 +156,7 @@ function App() {
       setFrameIndex(0)
       setState(result.routes.length === 0 ? 'empty' : 'success')
       setTripExpanded(
-        result.routes.length === 0 || isPlanStale(request, currentInputsRef.current),
+        result.routes.length === 0 || selectionRef.current !== null || isPlanStale(request, currentInputsRef.current),
       )
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -150,7 +179,7 @@ function App() {
     } finally {
       clearTimeout(timeout)
     }
-  }, [])
+  }, [closePicker, selectionRef])
 
   const handleSelectRoute = useCallback((routeId: string) => {
     setSelectedRouteId(routeId)
@@ -160,6 +189,47 @@ function App() {
     currentInputsRef.current = request
     setCurrentInputs(request)
   }, [])
+
+  const handlePlaceChange = useCallback((target: PlaceTarget, text: string, value: PlaceInputValue) => {
+    // A later text edit or search selection always outranks an unfinished GPS request.
+    returnFocusRef.current = null
+    closePicker()
+    setPlaces((current) => ({ ...current, [target]: { text, value } }))
+  }, [closePicker])
+
+  const beginLocationSelection = useCallback((target: PlaceTarget, useDevice = false) => {
+    returnFocusRef.current = null
+    setTripExpanded(true)
+    const value = places[target].value
+    openPicker(target, typeof value === 'string' ? null : value)
+    if (useDevice) locate()
+  }, [places, openPicker, locate])
+
+  const cancelLocationSelection = useCallback(() => {
+    returnFocusRef.current = selectionRef.current?.target ?? null
+    closePicker()
+  }, [closePicker, selectionRef])
+
+  const confirmLocationSelection = useCallback(() => {
+    const current = selectionRef.current
+    if (!current?.draft || current.locating) return
+    const { lat, lon, name } = current.draft
+    setPlaces((previous) => ({
+      ...previous,
+      [current.target]: { text: name, value: { lat, lon, name } },
+    }))
+    returnFocusRef.current = current.target
+    closePicker()
+  }, [closePicker, selectionRef])
+
+  const handleMapCenterChange = useCallback((point: Coordinates) => {
+    mapCenterRef.current = point
+  }, [])
+
+  const chosenPoints = useMemo(() => ({
+    origin: placeCoordinates(places.origin.value),
+    destination: placeCoordinates(places.destination.value),
+  }), [places])
 
   const heatmapPoints = useMemo(() => {
     if (!plan) return []
@@ -206,6 +276,11 @@ function App() {
               serverFieldErrors={serverFieldErrors}
               onSubmit={handleSubmit}
               onInputsChange={handleInputsChange}
+              places={places}
+              onPlaceChange={handlePlaceChange}
+              onChooseLocation={beginLocationSelection}
+              pickingTarget={selection?.target ?? null}
+              placeActionRefs={{ origin: originMapButtonRef, destination: destinationMapButtonRef }}
             />
           </TripEditor>
           {state === 'loading' && (
@@ -271,7 +346,23 @@ function App() {
           )}
         </aside>
 
-        <main className="map-area">
+        <main className="map-area" onKeyDown={(event) => {
+          if (selection && event.key === 'Escape') {
+            event.preventDefault()
+            cancelLocationSelection()
+          }
+        }}>
+          {selection && (
+            <MapLocationPicker
+              selection={selection}
+              headingRef={pickerHeadingRef}
+              onTargetChange={beginLocationSelection}
+              onUseCenter={() => choosePoint(mapCenterRef.current)}
+              onLocate={locate}
+              onConfirm={confirmLocationSelection}
+              onCancel={cancelLocationSelection}
+            />
+          )}
           <RouteMap
             plan={plan}
             selectedRouteId={selectedRouteId}
@@ -280,23 +371,30 @@ function App() {
             heatmapMetric={metric}
             showHeatmap={showHeatmap}
             stale={stale}
+            chosenPoints={chosenPoints}
+            pickingTarget={selection?.target ?? null}
+            draftPoint={selection?.draft ?? null}
+            focusPoint={selection?.focusPoint ?? null}
+            onChoosePoint={choosePoint}
+            onCenterChange={handleMapCenterChange}
           />
-          {stale && (
+          {stale && !selection && (
             <div className="map-stale-chip" role="status">
               Previous result — not recalculated for current inputs
             </div>
           )}
-          {state === 'initial' && (
+          {state === 'initial' && !selection && !chosenPoints.origin && !chosenPoints.destination && (
             <div className="map-empty-hint">
               <h2>Find the safest route for your load</h2>
               <p>
-                Enter an origin, destination, departure time, and load weight.
+                Search for an origin and destination, choose them on the map,
+                or use your current location. Add a departure time and load weight.
                 RouteShield compares real route options against the forecast
                 at each checkpoint&apos;s arrival time.
               </p>
             </div>
           )}
-          {showResult && plan && (
+          {showResult && plan && !selection && (
             <ForecastStrip
               frames={plan.forecast_frames}
               frameIndex={frameIndex}

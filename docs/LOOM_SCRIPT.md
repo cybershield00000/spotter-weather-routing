@@ -25,9 +25,21 @@ the application does not certify every physical or legal truck restriction.
 
 Use Scenario A in [DEMO.md](DEMO.md), or a trip you have just checked.
 
-1. Search for each place explicitly and choose the correct city/state.
+1. Choose each endpoint by explicit place search or a confirmed map pin.
+   For the map flow, select **Choose on map**, click/tap a point, then
+   **Confirm origin** or **Confirm destination**. You can also pan with
+   the keyboard and select **Use map center**; Cancel/Escape keeps the
+   prior endpoint.
 2. Set a valid future departure, the trip timezone, load and interval.
 3. Submit the plan and show the actual result.
+
+If demonstrating **Use my location**, explain that the browser is asked
+for one reading after the button is pressed. Review its draft coordinates
+and confirm the endpoint. If permission is denied or location is
+unavailable, show the displayed message and continue with map/search
+selection. Coordinate labels are used without reverse geocoding; choosing
+a point does not establish that a road route exists there. Demonstrate
+the behavior of the deployed revision, not an unverified device claim.
 
 Narration prompts:
 
@@ -139,6 +151,7 @@ still pending.
 
 - [ ] Application connected; map tiles and the main scenario checked.
 - [ ] Departure/timezone and actual result reviewed before recording.
+- [ ] If showing location selection: draft, confirm/cancel and the actual permission outcome checked; new endpoints require replanning.
 - [ ] Demonstrated revision identified and its CI result available.
 - [ ] No secrets or private account settings visible.
 - [ ] Voice is the owner's explanation, with enough time to follow clicks.

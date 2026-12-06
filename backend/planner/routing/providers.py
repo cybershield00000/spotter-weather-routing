@@ -69,6 +69,17 @@ ORS_LIMITATIONS = [
 # when the straight-line estimate is safely under that cap (90 km).
 ORS_ALTERNATIVES_MAX_STRAIGHT_LINE_M = 90_000
 ORS_ERROR_ALTERNATIVES_TOO_LONG = 2004
+ORS_ERROR_ROUTE_NOT_FOUND = 2009
+ORS_ERROR_POINT_NOT_FOUND = 2010
+
+NO_ROUTE_MESSAGE = (
+    'The routing provider could not find a road route between the selected locations. '
+    'Check the places you selected and try points on connected roads.'
+)
+POINT_NOT_ROUTABLE_MESSAGE = (
+    'The routing provider could not match one or more selected locations to a drivable road. '
+    'Move the point closer to a road or choose a nearby address.'
+)
 
 # Optional route exploration must leave time to fetch checkpoint weather.
 VIA_SEARCH_SECONDS = 12.0
@@ -105,8 +116,13 @@ class ProviderError(Exception):
 
 
 class NoRouteError(ProviderError):
-    def __init__(self, message='No route found between origin and destination.'):
-        super().__init__(message, code='no_route_found')
+    def __init__(
+        self, message=NO_ROUTE_MESSAGE, *, code='no_route_found',
+        provider_code=None, status_code=None,
+    ):
+        super().__init__(
+            message, code=code, provider_code=provider_code, status_code=status_code,
+        )
 
 
 def _deadline_error(exc):
@@ -132,6 +148,23 @@ def _ors_error_details(response):
     return code, message if isinstance(message, str) and message else None
 
 
+def _raise_osrm_route_error(data, status_code=None):
+    """Recognize documented routing failures, including HTTP 400 bodies.
+
+    Unknown codes stay provider errors: a malformed request or server failure
+    is not evidence that the selected places lack a connecting road.
+    """
+    provider_code = data.get('code') if isinstance(data, dict) else None
+    if provider_code == 'NoRoute':
+        raise NoRouteError(provider_code=provider_code, status_code=status_code)
+    if provider_code == 'NoSegment':
+        raise NoRouteError(
+            POINT_NOT_ROUTABLE_MESSAGE, code='point_not_routable',
+            provider_code=provider_code, status_code=status_code,
+        )
+    return provider_code if isinstance(provider_code, str) else None
+
+
 def _get_json(url, params=None, headers=None, deadline=None, *, max_retries=MAX_RETRIES):
     try:
         response = request_with_retries(
@@ -151,10 +184,22 @@ def _get_json(url, params=None, headers=None, deadline=None, *, max_retries=MAX_
             'Routing provider rate limit reached.', code='rate_limited',
             status_code=429,
         )
+    if response.status_code in (401, 403):
+        raise ProviderError(
+            'Routing provider access was denied.', code='auth_failed',
+            status_code=response.status_code,
+        )
     if response.status_code >= 400:
+        provider_code = None
+        if response.status_code < 500:
+            try:
+                data = response.json()
+            except (ValueError, TypeError):
+                data = None
+            provider_code = _raise_osrm_route_error(data, response.status_code)
         raise ProviderError(
             f'Routing provider returned HTTP {response.status_code}.',
-            status_code=response.status_code,
+            provider_code=provider_code, status_code=response.status_code,
         )
     try:
         return response.json()
@@ -188,6 +233,17 @@ def _post_json(url, payload, headers=None, deadline=None, *, max_retries=MAX_RET
         )
     if response.status_code >= 400:
         provider_code, provider_message = _ors_error_details(response)
+        if response.status_code < 500 and provider_code in (
+            ORS_ERROR_ROUTE_NOT_FOUND, ORS_ERROR_POINT_NOT_FOUND,
+        ):
+            point_not_found = provider_code == ORS_ERROR_POINT_NOT_FOUND
+            # Keep HTTP failures eligible for the existing ORS -> OSRM
+            # fallback: another provider/profile may be able to route here.
+            raise ProviderError(
+                POINT_NOT_ROUTABLE_MESSAGE if point_not_found else NO_ROUTE_MESSAGE,
+                code='point_not_routable' if point_not_found else 'no_route_found',
+                provider_code=provider_code, status_code=response.status_code,
+            )
         if provider_code == ORS_ERROR_ALTERNATIVES_TOO_LONG:
             raise ProviderError(
                 provider_message
@@ -252,10 +308,10 @@ class OSRMProvider:
     @staticmethod
     def parse_response(data):
         if not isinstance(data, dict) or data.get('code') not in (None, 'Ok'):
-            code = data.get('code') if isinstance(data, dict) else None
-            if code == 'NoRoute':
-                raise NoRouteError()
-            raise ProviderError(f'OSRM error: {code or "unexpected response"}')
+            code = _raise_osrm_route_error(data)
+            raise ProviderError(
+                f'OSRM error: {code or "unexpected response"}', provider_code=code,
+            )
         raw_routes = data.get('routes') or []
         if not raw_routes:
             raise NoRouteError()

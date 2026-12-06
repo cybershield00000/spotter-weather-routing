@@ -19,6 +19,7 @@ import RouteMap from '../src/map/RouteMap'
 import type { Checkpoint, PlanResponse, RouteOption } from '../src/types/api'
 
 const registry = vi.hoisted(() => ({
+  fitBounds: vi.fn(),
   markers: [] as {
     center: [number, number]
     bringToFront: ReturnType<typeof vi.fn>
@@ -44,7 +45,7 @@ vi.mock('react-leaflet', async () => {
   const fakeMap = {
     getContainer: () => document.createElement('div'),
     invalidateSize: vi.fn(),
-    fitBounds: vi.fn(),
+    fitBounds: registry.fitBounds,
   }
   const Polyline = React.forwardRef(
     (
@@ -191,6 +192,7 @@ function clearSpies() {
 
 describe('RouteMap selection ordering (T3)', () => {
   beforeEach(() => {
+    registry.fitBounds.mockClear()
     registry.markers.length = 0
     registry.polylines.length = 0
   })
@@ -243,5 +245,20 @@ describe('RouteMap selection ordering (T3)', () => {
     rerenderWith('A')
     expect(markerAt(32.7767, -96.79)?.bringToFront).toHaveBeenCalled()
     expect(markerAt(32.7, -96.79)?.bringToFront).not.toHaveBeenCalled()
+  })
+
+  it('does not recenter a location picker when an earlier plan arrives or after confirmation', () => {
+    const tree = (plan: PlanResponse | null, pickingTarget: 'origin' | null) => (
+      <RouteMap plan={plan} selectedRouteId="A" onSelectRoute={() => {}}
+        heatmapPoints={[]} heatmapMetric="wind" showHeatmap={false} pickingTarget={pickingTarget} />
+    )
+    const { rerender } = render(tree(null, null))
+    rerender(tree(null, 'origin'))
+    rerender(tree(PLAN, 'origin'))
+    expect(registry.fitBounds).not.toHaveBeenCalled()
+    rerender(tree(PLAN, null))
+    expect(registry.fitBounds).not.toHaveBeenCalled()
+    rerender(tree({ ...PLAN, request_id: 'new-plan' }, null))
+    expect(registry.fitBounds).toHaveBeenCalledTimes(1)
   })
 })

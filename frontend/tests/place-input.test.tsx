@@ -157,4 +157,22 @@ describe('PlaceInput search states (R5)', () => {
     expect(screen.queryByRole('option')).toBeNull()
     expect(screen.queryByText('No places found for that search.')).toBeNull()
   })
+
+  it('external map coordinates invalidate old results and Enter cannot geocode their display label', async () => {
+    const pending = deferred<{ query: string; candidates: GeocodeCandidate[] }>()
+    fetchGeocodeMock.mockReturnValue(pending.promise)
+    const onChange = vi.fn()
+    const { rerender } = render(<PlaceInput label="Origin" placeholder="City" value="Dallas"
+      resolvedValue="Dallas" onChange={onChange} />)
+    fireEvent.focus(screen.getByLabelText('Origin'))
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    const name = 'Map point (0.00000, -179.00000)'
+    rerender(<PlaceInput label="Origin" placeholder="City" value={name}
+      resolvedValue={{ lat: 0, lon: -179, name }} onChange={onChange} />)
+    await act(async () => pending.resolve({ query: 'Dallas', candidates: [DALLAS] }))
+    expect(screen.queryByRole('option')).toBeNull()
+    fireEvent.keyDown(screen.getByLabelText('Origin'), { key: 'Enter' })
+    expect(fetchGeocodeMock).toHaveBeenCalledTimes(1)
+    expect(onChange).not.toHaveBeenCalled()
+  })
 })
