@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type Ref } from 'react'
 import { fetchGeocode } from '../services/api'
 import type { GeocodeCandidate, PlaceInputValue } from '../types/api'
 import { shouldAcceptSearchResult } from '../utils/searchGuard'
@@ -9,6 +9,11 @@ interface PlaceInputProps {
   value: string
   onChange: (text: string, resolved: PlaceInputValue) => void
   error?: string
+  resolvedValue?: PlaceInputValue
+  mapButtonRef?: Ref<HTMLButtonElement>
+  onChooseOnMap?: () => void
+  onUseMyLocation?: () => void
+  choosing?: boolean
 }
 
 /**
@@ -53,6 +58,11 @@ export default function PlaceInput({
   value,
   onChange,
   error,
+  resolvedValue,
+  mapButtonRef,
+  onChooseOnMap,
+  onUseMyLocation,
+  choosing = false,
 }: PlaceInputProps) {
   const [candidates, setCandidates] = useState<GeocodeCandidate[]>([])
   const [open, setOpen] = useState(false)
@@ -67,6 +77,25 @@ export default function PlaceInput({
   const listId = useId()
   const errorId = useId()
   const hintId = useId()
+  const coordinates = typeof resolvedValue === 'object' ? resolvedValue : null
+  const [observedValue, setObservedValue] = useState({ value, resolvedValue })
+
+  // Reset derived search UI before rendering an externally selected map/device
+  // value. The input and its focus remain mounted; stale async work is aborted below.
+  if (observedValue.value !== value || observedValue.resolvedValue !== resolvedValue) {
+    setObservedValue({ value, resolvedValue })
+    setCandidates([])
+    setOpen(false)
+    setHighlighted(-1)
+    setStatus(coordinates ? 'selected' : 'idle')
+  }
+
+  useEffect(() => {
+    // A confirmed map/device point is an external value change. Invalidate
+    // both pending requests and settled suggestions for the old text.
+    abortRef.current?.abort()
+    requestIdRef.current += 1
+  }, [value, resolvedValue])
 
   useEffect(() => {
     return () => {
@@ -100,7 +129,7 @@ export default function PlaceInput({
 
   function runSearch() {
     const query = value.trim()
-    if (query.length < 2 || searching) return
+    if (query.length < 2 || searching || coordinates !== null) return
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
@@ -218,14 +247,41 @@ export default function PlaceInput({
           type="button"
           className="place-search-button"
           onClick={runSearch}
-          disabled={searching || value.trim().length < 2}
+          disabled={searching || coordinates !== null || value.trim().length < 2}
         >
           {searching ? 'Searching…' : 'Search'}
         </button>
       </div>
       <span className="field-hint" id={hintId}>
-        Type a place, then press Enter or Search to look it up.
+        {coordinates ? (
+          <span className="selected-coordinates">
+            Selected latitude <bdi dir="ltr">{coordinates.lat.toFixed(5)}</bdi>, longitude{' '}
+            <bdi dir="ltr">{coordinates.lon.toFixed(5)}</bdi>. Edit the text to search again.
+          </span>
+        ) : 'Type a place, then press Enter or Search to look it up.'}
       </span>
+      {(onChooseOnMap || onUseMyLocation) && (
+        <div className="place-location-actions">
+          {onChooseOnMap && (
+            <button type="button" ref={mapButtonRef} className="secondary-button" aria-label={`Choose ${label.toLowerCase()} on map`}
+              aria-pressed={choosing} aria-controls="trip-map" onClick={() => {
+                invalidateSearch()
+                setCandidates([])
+                setOpen(false)
+                onChooseOnMap()
+              }}>Choose on map</button>
+          )}
+          {onUseMyLocation && (
+            <button type="button" className="secondary-button" aria-label={`Use my location for ${label.toLowerCase()}`}
+              aria-controls="trip-map" onClick={() => {
+                invalidateSearch()
+                setCandidates([])
+                setOpen(false)
+                onUseMyLocation()
+              }}>Use my location</button>
+          )}
+        </div>
+      )}
       {status === 'empty' && (
         <span className="field-hint" role="status">
           No places found for that search.

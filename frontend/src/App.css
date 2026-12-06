@@ -261,6 +261,14 @@
   border-color: var(--error);
 }
 
+.field input[type='date'],
+.field input[type='time'] {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
 .field-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -316,6 +324,177 @@
 .primary-button:disabled {
   opacity: 0.6;
   cursor: wait;
+}
+
+.secondary-button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 9px 11px;
+  background: var(--surface);
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.secondary-button:hover:not(:disabled),
+.secondary-button[aria-pressed='true'] {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+
+.secondary-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.place-location-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.selected-coordinates {
+  color: var(--primary);
+  overflow-wrap: anywhere;
+}
+
+/* Map choices are drafts until confirmed; the existing trip stays intact. */
+.map-location-picker {
+  position: sticky;
+  top: 0;
+  z-index: 600;
+  flex: none;
+  padding: 12px 16px;
+  background: var(--surface);
+  border-bottom: 2px solid var(--primary);
+  box-shadow: var(--shadow);
+  scroll-margin-top: 8px;
+}
+
+.map-picker-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.map-picker-header h2 {
+  font-size: 17px;
+}
+
+.map-picker-targets {
+  display: flex;
+  gap: 4px;
+}
+
+.map-picker-targets button {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
+.map-picker-targets button[aria-pressed='true'] {
+  color: var(--primary);
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  font-weight: 600;
+}
+
+.map-location-picker > p,
+.map-picker-status {
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+#location-picker-help {
+  color: var(--text-muted);
+}
+
+.map-picker-status {
+  overflow-wrap: anywhere;
+}
+
+.map-picker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.map-picker-actions button {
+  min-height: 40px;
+}
+
+.is-picking-location {
+  cursor: crosshair;
+}
+
+/* Canvas/SVG route layers should not intercept clicks intended for a new pin. */
+.is-picking-location .leaflet-overlay-pane,
+.is-picking-location .leaflet-overlay-pane * {
+  pointer-events: none !important;
+}
+
+.is-picking-location::after {
+  content: '+';
+  position: absolute;
+  z-index: 450;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: #142b45;
+  text-shadow: 0 0 3px #ffffff, 0 0 3px #ffffff;
+  font-size: 32px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.place-map-pin {
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px #00000044);
+}
+
+.place-map-pin span {
+  display: flex;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: var(--pin-color);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.place-map-pin::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 26px;
+  border: 7px solid transparent;
+  border-top: 11px solid var(--pin-color);
+  border-bottom: 0;
+}
+
+.origin-pin {
+  --pin-color: #1d4ed8;
+}
+
+.destination-pin {
+  --pin-color: #7e22ce;
+}
+
+.place-map-label {
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
 }
 
 /* ---------- Place search (explicit, F07) ---------- */
@@ -899,5 +1078,23 @@
 
   .forecast-controls .inline-field {
     flex-wrap: wrap;
+  }
+
+  .map-location-picker {
+    padding: 10px 12px;
+  }
+
+  .map-picker-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .place-location-actions .secondary-button,
+  .map-picker-targets button {
+    min-height: 44px;
+  }
+
+  .field input {
+    font-size: 16px;
   }
 }

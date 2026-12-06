@@ -20,8 +20,9 @@ import {
   routeLabel,
 } from '../utils/format'
 import HeatmapLayer, { type HeatmapMetric } from './HeatmapLayer'
+import LocationSelectionLayer, { type LocationSelectionLayerProps } from './LocationSelectionLayer'
 
-interface RouteMapProps {
+interface RouteMapProps extends Partial<LocationSelectionLayerProps> {
   plan: PlanResponse | null
   selectedRouteId: string | null
   onSelectRoute: (routeId: string) => void
@@ -50,17 +51,22 @@ function MapResizeWatcher() {
 }
 
 // Keeps the map fitted to the current routes without recreating it.
-function FitBounds({ plan }: { plan: PlanResponse | null }) {
+function FitBounds({ plan, picking }: { plan: PlanResponse | null; picking: boolean }) {
   const map = useMap()
+  const seenPlanRef = useRef<PlanResponse | null>(null)
   useEffect(() => {
-    if (!plan || plan.routes.length === 0) return
+    if (seenPlanRef.current === plan) return
+    seenPlanRef.current = plan
+    // A pending result must not move a map being used for a newer location.
+    // Mark it seen so closing the picker does not replay that old fit.
+    if (picking || !plan || plan.routes.length === 0) return
     const bounds = L.latLngBounds(
       plan.routes.flatMap((route) => route.geometry),
     )
     if (bounds.isValid()) {
       map.fitBounds(bounds, { padding: [32, 32] })
     }
-  }, [map, plan])
+  }, [map, plan, picking])
   return null
 }
 
@@ -145,6 +151,12 @@ function RouteMap({
   heatmapMetric,
   showHeatmap,
   stale = false,
+  chosenPoints,
+  pickingTarget = null,
+  draftPoint = null,
+  focusPoint = null,
+  onChoosePoint,
+  onCenterChange,
 }: RouteMapProps) {
   const selectedIndex = useMemo(() => {
     if (!plan) return -1
@@ -174,6 +186,7 @@ function RouteMap({
       center={US_CENTER}
       zoom={4}
       preferCanvas
+      id="trip-map"
       className="route-map"
       aria-label="Interactive route map"
     >
@@ -183,7 +196,17 @@ function RouteMap({
         maxZoom={19}
       />
       <MapResizeWatcher />
-      <FitBounds plan={plan} />
+      <FitBounds plan={plan} picking={pickingTarget !== null} />
+      {chosenPoints && onChoosePoint && onCenterChange && (
+        <LocationSelectionLayer
+          chosenPoints={chosenPoints}
+          pickingTarget={pickingTarget}
+          draftPoint={draftPoint}
+          focusPoint={focusPoint}
+          onChoosePoint={onChoosePoint}
+          onCenterChange={onCenterChange}
+        />
+      )}
       {plan && (
         <HeatmapLayer
           points={heatmapPoints}
@@ -208,7 +231,9 @@ function RouteMap({
               opacity: selected ? 1 : 0.65,
               dashArray: recommended && !selected ? '10 6' : undefined,
             }}
-            eventHandlers={{ click: () => onSelectRoute(route.id) }}
+            eventHandlers={{ click: () => {
+              if (!pickingTarget) onSelectRoute(route.id)
+            } }}
           >
             <Popup>
               {routeLabel(index)} — {formatMiles(route.distance_miles)}

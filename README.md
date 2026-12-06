@@ -8,7 +8,11 @@ Weather-based route comparison for the Spotter Full Stack Developer assessment. 
 
 ## What the app does
 
-Choose an origin and destination, departure time and timezone, cargo weight in pounds, and a checkpoint interval of 10, 25 or 50 miles. Place search runs when Search or Enter is pressed.
+Choose an origin and destination, departure time and timezone, cargo weight in pounds, and a checkpoint interval of 10, 25 or 50 miles. For either endpoint, search for a place, select **Choose on map**, or select **Use my location**. Place search runs when Search or Enter is pressed.
+
+Map selection opens an Origin/Destination panel on the main map. Click or tap to stage a pin, or focus the map, pan with the arrow keys and select **Use map center**. Review the coordinates, then **Confirm origin** or **Confirm destination**. **Cancel** or Escape closes the selection without changing the saved endpoint. A confirmed change marks existing results as previous results until you plan again.
+
+**Use my location** requests one browser location reading after you press it; it does not run automatically or track movement continuously. Review and confirm its draft pin just as with a map selection. Permission, availability and timeout errors leave search and map selection available. No reverse geocoding is performed: map/device selections keep coordinate labels. When you request a plan, the selected coordinates go to the Django API and the routing/weather providers.
 
 The backend targets three distinct route options, samples checkpoints along each route and matches forecasts to estimated arrival times. If native alternatives are insufficient, it can request bounded detours through intermediate coordinates; every accepted route still comes from a routing provider. It returns route geometry, weather, risk, coverage, route summaries and a recommendation. Available alternatives depend on the providers, trip and request budget; the app shows the actual number returned.
 

@@ -1,7 +1,7 @@
 # Delivery — RouteShield
 
 Spotter AI Full Stack Developer technical assessment. Updated
-2026-12-05. Implementation notes describe this revision; test and
+2026-12-06. Implementation notes describe this revision; test and
 hosting observations apply only to the revision recorded with them.
 The audit and task sections below preserve earlier engineering history.
 
@@ -11,10 +11,10 @@ The audit and task sections below preserve earlier engineering history.
 | --- | --- | --- |
 | Repository | Public; access verified | [GitHub](https://github.com/cybershield00000/spotter-weather-routing) is readable without signing in; no reviewer invitation is required. Anonymous access was verified on 2026-12-05. |
 | Hosted app/API | Code revision `d26ca0a` verified | [App](https://spotter-weather-routing-rho.vercel.app) and [health](https://spotter-weather-routing-rho.vercel.app/api/v1/health/) share a Vercel origin. Build assets matched the tested source; Pelias and real short/long plans passed. Details are in [E2E_EVIDENCE.md](E2E_EVIDENCE.md). |
-| Code commit and CI | `d26ca0a`, passed | [Main CI run](https://github.com/cybershield00000/spotter-weather-routing/actions/runs/47551877030) passed backend and frontend jobs after [PR #1](https://github.com/cybershield00000/spotter-weather-routing/pull/1). The verification section identifies the tested code tree; this evidence update changes documentation only. |
-| Automated checks | Passed on the verified code tree | 316 backend tests; 41 frontend utility checks and 14 component tests; Django checks/migrations, Ruff, frontend lint and production build passed. Scope and test warnings are in the evidence. |
+| Code commit and CI | `d26ca0a`, passed | [Main CI run](https://github.com/cybershield00000/spotter-weather-routing/actions/runs/47551877030) passed backend and frontend jobs after [PR #1](https://github.com/cybershield00000/spotter-weather-routing/pull/1). These checks apply to that code revision; later feature verification is separate. |
+| Automated checks | Passed on `d26ca0a` | 316 backend tests; 41 frontend utility checks and 14 component tests; Django checks/migrations, Ruff, frontend lint and production build passed. Scope and test warnings are in the evidence. |
 | Live integration | Dated observations | Real provider and desktop-browser runs are recorded in [E2E_EVIDENCE.md](E2E_EVIDENCE.md). Route counts, forecasts and recommendations vary by run. |
-| Fresh installation | Current source/dependencies verified | Empty Python/frontend dependency directories were installed and checked against the exact tree deployed as `d26ca0a`. GitHub CI separately checked out and installed that commit. The older fresh-clone result at `1467e40` remains historical below. |
+| Fresh installation | Verified for `d26ca0a` | Empty Python/frontend dependency directories were installed and checked against the exact tree deployed as `d26ca0a`. GitHub CI separately checked out and installed that commit. The older fresh-clone result at `1467e40` remains historical below. |
 | Physical-phone check | Pending | A desktop browser or mocked Leaflet test does not establish touch/device behavior. |
 | Loom | Pending owner recording | [Outline](LOOM_SCRIPT.md) is ready. Record 5–10 minutes in the owner's voice and verify the final link's access. |
 | Total work time | Unknown | Sessions have dates but no durations. The log cannot establish compliance with the 16-hour work limit; the calendar deadline also needs the original assessment message. |
@@ -43,6 +43,22 @@ layers, checkpoint popups and a corridor heatmap. The preloaded
 continues to use checkpoint arrival-time weather. Previous results
 are labeled after inputs change. The short recommendation names the
 actual deciding criterion or explains why comparison is unavailable.
+
+### Map and current location — 2026-12-06
+
+Either endpoint can be staged on the main map or obtained from a
+one-shot browser location request, then explicitly confirmed or
+cancelled. Keyboard panning and **Use map center** provide another
+selection path. Confirmed coordinates use the existing planning API
+and mark prior results stale; no reverse geocoding or continuous
+location tracking is added. Date/time inputs use left-to-right
+presentation. Recognized unroutable-point and disconnected-route
+failures have distinct, actionable API errors.
+
+Verification and deployment of this addition are pending in this
+record. The `d26ca0a` results above predate it and do not verify the
+new controls. A physical-phone check and owner-recorded Loom remain
+separate outstanding items.
 
 ## Requirements coverage and remaining work
 

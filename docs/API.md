@@ -98,6 +98,17 @@ another geocoding lookup. If `name` is supplied, a non-string value
 (including `null` or an object) or more than 200 characters returns
 `400 validation_error` before any provider call.
 
+Confirmed map points and browser-location readings use the same
+`{lat, lon, name?}` contract; there is no separate location endpoint.
+For example, a Dallas point is `{ "lat": 32.7767, "lon": -96.7970 }`:
+latitude and longitude are named fields, not a GeoJSON coordinate array.
+The frontend supplies a coordinate-based display label for these choices
+and does not reverse geocode them. Unconfirmed draft pins do not change
+the trip request. Browser permission and location failures are handled
+in the frontend; the API only receives the confirmed coordinates when
+the user requests a plan. Selecting a valid coordinate does not establish
+that a provider can route to it; see the location-specific errors below.
+
 Unknown extra fields are ignored. The server never fetches
 user-supplied URLs; outbound calls go only to the fixed provider
 base URLs configured by the server operator (see [security](SECURITY.md)).
@@ -252,7 +263,9 @@ for validation). Stack traces are never returned.
 | 415 | `unsupported_media_type` | Non-JSON/form content type, e.g. XML (F15; planning never runs) |
 | 400 | `too_many_checkpoints` | Route would exceed the per-route checkpoint cap (500); use a larger interval — checkpoints are never silently reduced |
 | 400 | `response_too_large` | Response would exceed the 4,000,000-byte budget (F09); use a larger interval — checkpoints are never silently dropped |
-| 404 | `no_route_found` / `place_not_found` | Provider returned no route, or a place name matched nothing |
+| 404 | `no_route_found` | Provider found no road route between the selected locations; check the endpoints and try connected roads |
+| 404 | `point_not_routable` | Provider could not match a selected point to a drivable road; move it nearer a road or choose a nearby address |
+| 404 | `place_not_found` | A text place name matched nothing |
 | 502 | `provider_timeout` | Routing/geocoding provider timed out, or the 50 s request deadline was exhausted during a provider call (F08) |
 | 504 | `deadline_exceeded` | The 50 s request budget was exhausted between pipeline stages / before serialization (R2) |
 | 502 | `rate_limited` | Provider rate limit; includes `retry_after_seconds` when the provider's `Retry-After` exceeded the remaining budget (never retried early, F08) |
@@ -264,6 +277,12 @@ for validation). Stack traces are never returned.
 Incomplete forecast is deliberately NOT an HTTP error: the plan
 request succeeds with Unknown checkpoints, coverage reporting, and
 the affected routes marked ineligible (D4).
+
+The location-specific errors above describe recognized provider
+responses. Unknown/malformed responses and service failures keep their
+provider-error classification. An ORS failure can still fall back to
+OSRM; if that succeeds, the returned route retains its car-profile
+disclosure instead of becoming an HTTP error.
 
 The planning pipeline uses real routing and weather services. Provider
 shortfalls and missing forecast hours appear as warnings and Unknown

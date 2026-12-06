@@ -278,8 +278,9 @@ def plan_trip(data):
     except NoRouteError as exc:
         raise PlanError(exc.code, str(exc), http_status=404) from exc
     except ProviderError as exc:
+        http_status = 404 if exc.code in ('no_route_found', 'point_not_routable') else 502
         raise PlanError(
-            exc.code, str(exc), http_status=502,
+            exc.code, str(exc), http_status=http_status,
             retry_after_seconds=exc.retry_after_seconds,
         ) from exc
     _check_deadline(deadline)

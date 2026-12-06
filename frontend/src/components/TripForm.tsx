@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type Ref } from 'react'
 import type { PlaceInputValue, PlanRequest } from '../types/api'
 import { defaultTimezone, timezoneOptions } from '../utils/format'
+import type { PlaceTarget, TripPlaces } from '../utils/locations'
 import PlaceInput from './PlaceInput'
 
 interface TripFormProps {
@@ -10,6 +11,11 @@ interface TripFormProps {
   // F12: reports the form's current inputs on every change so the App
   // can tell whether a displayed result still matches them.
   onInputsChange?: (request: PlanRequest) => void
+  places: TripPlaces
+  onPlaceChange: (target: PlaceTarget, text: string, resolved: PlaceInputValue) => void
+  onChooseLocation: (target: PlaceTarget, useDevice?: boolean) => void
+  pickingTarget: PlaceTarget | null
+  placeActionRefs: Record<PlaceTarget, Ref<HTMLButtonElement>>
 }
 
 function todayPlusOneHour(): { date: string; time: string } {
@@ -26,12 +32,15 @@ export default function TripForm({
   serverFieldErrors,
   onSubmit,
   onInputsChange,
+  places,
+  onPlaceChange,
+  onChooseLocation,
+  pickingTarget,
+  placeActionRefs,
 }: TripFormProps) {
   const initial = todayPlusOneHour()
-  const [originText, setOriginText] = useState('')
-  const [originValue, setOriginValue] = useState<PlaceInputValue>('')
-  const [destinationText, setDestinationText] = useState('')
-  const [destinationValue, setDestinationValue] = useState<PlaceInputValue>('')
+  const { text: originText, value: originValue } = places.origin
+  const { text: destinationText, value: destinationValue } = places.destination
   const [date, setDate] = useState(initial.date)
   const [time, setTime] = useState(initial.time)
   const [timezone, setTimezone] = useState(defaultTimezone())
@@ -99,21 +108,25 @@ export default function TripForm({
         label="Origin"
         placeholder="e.g. Dallas, TX"
         value={originText}
+        resolvedValue={originValue}
+        mapButtonRef={placeActionRefs.origin}
         error={fieldError('origin')}
-        onChange={(text, resolved) => {
-          setOriginText(text)
-          setOriginValue(resolved)
-        }}
+        onChange={(text, resolved) => onPlaceChange('origin', text, resolved)}
+        onChooseOnMap={() => onChooseLocation('origin')}
+        onUseMyLocation={() => onChooseLocation('origin', true)}
+        choosing={pickingTarget === 'origin'}
       />
       <PlaceInput
         label="Destination"
         placeholder="e.g. Denver, CO"
         value={destinationText}
+        resolvedValue={destinationValue}
+        mapButtonRef={placeActionRefs.destination}
         error={fieldError('destination')}
-        onChange={(text, resolved) => {
-          setDestinationText(text)
-          setDestinationValue(resolved)
-        }}
+        onChange={(text, resolved) => onPlaceChange('destination', text, resolved)}
+        onChooseOnMap={() => onChooseLocation('destination')}
+        onUseMyLocation={() => onChooseLocation('destination', true)}
+        choosing={pickingTarget === 'destination'}
       />
       <div className="field-row">
         <div className="field">
@@ -121,6 +134,7 @@ export default function TripForm({
           <input
             id="departure-date"
             type="date"
+            dir="ltr"
             value={date}
             aria-invalid={fieldError('departure_date') ? true : undefined}
             onChange={(e) => setDate(e.target.value)}
@@ -136,6 +150,7 @@ export default function TripForm({
           <input
             id="departure-time"
             type="time"
+            dir="ltr"
             value={time}
             aria-invalid={fieldError('departure_time') ? true : undefined}
             onChange={(e) => setTime(e.target.value)}
@@ -196,7 +211,11 @@ export default function TripForm({
           ))}
         </div>
       </fieldset>
-      <button type="submit" className="primary-button" disabled={loading}>
+      {pickingTarget && (
+        <p id="map-choice-required" className="field-hint">Confirm or cancel your map selection before planning.</p>
+      )}
+      <button type="submit" className="primary-button" disabled={loading || pickingTarget !== null}
+        aria-describedby={pickingTarget ? 'map-choice-required' : undefined}>
         {loading ? 'Planning…' : 'Find Safest Route'}
       </button>
     </form>
