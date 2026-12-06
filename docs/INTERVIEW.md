@@ -174,8 +174,11 @@ Verification scope: the repository has component tests that mock
 Leaflet layers, but no committed automated browser E2E suite. Independent
 reviews did run the deployed app in a real desktop browser
 (2026-12-05: full plan, slider to +48 h, shared-endpoint clicks
-A→B→C→A) — a real-phone pass is still pending
-(E2E_EVIDENCE.md).
+A→B→C→A). On 2026-12-06 the owner also confirmed a successful
+Android phone flow using current location and a map-selected
+destination; screenshots show route results and the heatmap at +21 h.
+Device coverage and the distinction between owner-provided and
+independent evidence are recorded in E2E_EVIDENCE.md.
 
 ## Reliability, security, deployment
 
@@ -220,7 +223,7 @@ and provider quotas can change; use the platform's current terms
 (`docs/VERCEL_DEPLOY.md`).
 
 **22. What would you do next with more time?**
-Repeatable browser E2E and a physical-phone pass; departure-time
+Repeatable browser E2E and broader device/browser coverage; departure-time
 search ("find a safer hour") using the
 existing 49 frames; traffic-aware ETAs; a managed database only
 if saved trips/accounts enter scope.

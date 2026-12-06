@@ -15,7 +15,7 @@ The audit and task sections below preserve earlier engineering history.
 | Automated checks | Passed on the map/location feature tree | 340 backend tests; 41 frontend utility checks and 40 component tests across seven files; Django system checks, Ruff, frontend lint, TypeScript and production build passed. Scope and test warnings are in the evidence. |
 | Live integration | Map-selected plan verified on 2026-12-06 | Dallas-area to Fort Worth-area coordinates returned two ORS HGV routes with 6/6 weather coverage; the UI disclosed the shortfall. Checkpoint, slider, keyboard map-center staging and cancellation were exercised. [E2E_EVIDENCE.md](E2E_EVIDENCE.md) records the exact inputs and scope. |
 | Fresh installation | Verified for `d26ca0a` | Empty Python/frontend dependency directories were installed and checked against the exact tree deployed as `d26ca0a`. GitHub CI separately checked out and installed that commit. The older fresh-clone result at `1467e40` remains historical below. |
-| Physical-phone check | Pending | A desktop browser or mocked Leaflet test does not establish touch/device behavior. |
+| Physical-phone check | Basic flow confirmed by owner, 2026-12-06 | The owner tested on their Android phone. Four reviewed screenshots show current-location/map-point inputs, a successful three-route plan and the map/heatmap interface. The reviewer did not operate the phone; [evidence](E2E_EVIDENCE.md) records the scope. |
 | Loom | Pending owner recording | [Outline](LOOM_SCRIPT.md) is ready. Record 5–10 minutes in the owner's voice and verify the final link's access. |
 | Total work time | Unknown | Sessions have dates but no durations. The log cannot establish compliance with the 16-hour work limit; the calendar deadline also needs the original assessment message. |
 | Operating cost | Not established by this report | Hosting and provider plans, quotas and account terms determine cost. No fixed zero-cost guarantee is made. |
@@ -57,11 +57,12 @@ failures have distinct, actionable API errors.
 
 The feature's independent automated checks, successful CI, deployed
 asset match, API observations and live desktop map flow are recorded
-above. Browser geolocation was mocked in the component checks; no
-successful native permission prompt or physical device location fix
-is claimed. The earlier `d26ca0a` results remain historical; a
-physical-phone check and owner-recorded Loom are separate outstanding
-items.
+above. The owner subsequently confirmed the basic current-location
+and planning flow on an Android phone, supported by four reviewed
+screenshots. Permission rejection, timeout and callback-race cases
+remain covered by mocked component checks, not an exhaustive phone
+test. The earlier `d26ca0a` results remain historical. The owner-recorded
+Loom is still outstanding.
 
 ## Requirements coverage and remaining work
 
@@ -76,7 +77,8 @@ limit or a promise about the next request.
 The map/location release has matching production assets, passing
 feature/main CI and a completed desktop map-selection check. Earlier
 desktop and live provider checks remain dated evidence for their revisions.
-A physical-phone pass and owner-recorded Loom remain outstanding.
+The basic physical-phone/current-location flow is owner confirmed;
+the owner-recorded Loom remains outstanding.
 Repository access is public, with anonymous access verified on 2026-12-05.
 Known transport/provider/model limits are in [LIMITATIONS.md](LIMITATIONS.md).
 
@@ -225,11 +227,10 @@ Remove the temporary clone when finished, including its local secrets.
 3. ~~Deploy (087/088)~~ — **done 2026-12-05** on Vercel Hobby:
    https://spotter-weather-routing-rho.vercel.app
 4. ~~Verify hosted links (090)~~ — **done 2026-12-05**.
-5. **Real-phone pass:** open the hosted app on a phone, search,
-   select, click routes/checkpoints, drag the slider, check the
-   stacked mobile layout (desktop real-browser pass was done by
-   the independent 2026-12-05 review; the phone check closes the
-   remaining task-079 gap in `docs/E2E_EVIDENCE.md`).
+5. ~~Basic real-phone/current-location pass~~ — **done 2026-12-06:**
+   the owner reported success on their Android phone; four screenshots
+   were reviewed. The confirmed flow and its limits are recorded in
+   `docs/E2E_EVIDENCE.md`.
 6. **Record the Loom (096)** using `docs/LOOM_SCRIPT.md`; set
    link visibility so assessors can open it without an account.
 7. ~~Grant assessor access to the GitHub repo~~ — **done 2026-12-05:**

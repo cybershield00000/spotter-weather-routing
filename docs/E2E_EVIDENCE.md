@@ -4,6 +4,29 @@ Each section records the revision and conditions it verified. Earlier
 provider counts, browser limitations and test totals are historical;
 they do not describe every later release or every possible trip.
 
+## Android phone check reported by the owner — 2026-12-06
+
+The owner reported testing successfully on their own Android phone and
+supplied four screenshots, which were reviewed. The owner operated the
+phone; the reviewer did not. The screenshots showed:
+
+- A **Current location** origin and **Map point** destination, with the
+  backend connected and a successful three-route plan.
+- Route A using ORS `driving-hgv`; routes B and C using OSRM car
+  profiles, with their limitations disclosed.
+- Arrival-time weather coverage of **18/18 (100%)**.
+- Rendered origin/destination pins, routes and checkpoint layers.
+- The heatmap slider at **+21 hours**, with displayed-hour coverage of
+  **18/18 (100%)**.
+
+This closes the earlier basic physical-phone/current-location check
+as owner confirmed, supported by screenshot review. It does not claim
+that every phone interaction or native permission-failure case was
+tested. Location rejection, timeout and callback-race coverage remains
+the automated mocked coverage described below. The owner's Loom
+recording remains pending. Earlier pending-phone observations are
+preserved as the state at those verification stages.
+
 ## Map and current location — 2026-12-06
 
 ### Revision and automated checks

@@ -135,9 +135,13 @@ the +48-hour slider and selected-route endpoint clicks in the hosted
 browser. Each observation belongs to its recorded revision and
 viewport; use [E2E_EVIDENCE.md](E2E_EVIDENCE.md) for exact results.
 
-No real-phone check is claimed here. CSS inspection, jsdom, desktop
-zoom or an emulated narrow viewport is not a physical-phone test.
-Record the device, browser and completed flow when that check is done.
+On 2026-12-06 the owner reported a successful Android phone check.
+Supplied screenshots show a current-location origin, map-selected
+destination, route results and a heatmap at +21 hours. This is
+owner-provided device evidence; the independent reviewer did not
+operate the phone. Exact device/browser versions and native
+permission-denial, timeout and date/time-picker behavior were not
+established by those screenshots. See [E2E_EVIDENCE.md](E2E_EVIDENCE.md).
 
 The earlier fresh-clone test at 1467e40 is historical evidence for
 that revision. Reusing an existing dependency environment for a newer
