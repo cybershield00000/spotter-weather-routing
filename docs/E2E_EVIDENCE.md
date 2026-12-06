@@ -4,6 +4,93 @@ Each section records the revision and conditions it verified. Earlier
 provider counts, browser limitations and test totals are historical;
 they do not describe every later release or every possible trip.
 
+## Map and current location — 2026-12-06
+
+### Revision and automated checks
+
+- Feature commit: [`22f1f08`](https://github.com/cybershield00000/spotter-weather-routing/commit/22f1f082698525a779c0ed1605b26a98e6161e86),
+  tested tree `207366115f41d540fa25da6c6f693c68be772f98`.
+  Merged through [PR #2](https://github.com/cybershield00000/spotter-weather-routing/pull/2)
+  as [`b878e12`](https://github.com/cybershield00000/spotter-weather-routing/commit/b878e12003a7a0cbce6524b46f8a864481c99672).
+- [Push CI](https://github.com/cybershield00000/spotter-weather-routing/actions/runs/47624865637)
+  and [PR CI](https://github.com/cybershield00000/spotter-weather-routing/actions/runs/47624887601)
+  both passed. [Main CI](https://github.com/cybershield00000/spotter-weather-routing/actions/runs/47624971895)
+  also passed on the exact merge commit `b878e12`.
+- Independent local checks: **340 backend tests passed** in 21.20 s,
+  with 47 known test-environment warnings; Django system checks and
+  Ruff passed. Frontend: **41 utility checks and 40 component tests
+  across seven files passed**; the component run took 2.12 s. Frontend
+  lint, TypeScript and the production build passed. These timings
+  describe the test environment, not application response guarantees.
+
+### Hosted assets and API
+
+[Vercel deployment](https://vercel.com/anas-project1/spotter-weather-routing/NAU8baZ9YtjEUGbeZ52U8w7La9kY)
+reported successful completion for `b878e12`. The public app's served
+assets matched the production build made with `VITE_API_BASE_URL=""`:
+
+| Asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `index-CcLK3icA.js` | 414,832 | `b074193b644a6d3fd71598a5dc9890361d1f1174c233187adcca0a5d8023068d` |
+| `index-xNgfaNZJ.css` | 29,511 | `8e1931ce8ea3edbd168563c389b3281a9981c3f16195b4f8829149fd8d51646c` |
+
+`GET /api/v1/health/` returned HTTP 200 with `{"status":"ok"}`.
+The reported Texas-to-Palestine coordinate case used this request:
+
+```json
+{
+  "origin": {"lat": 31.030974, "lon": -98.326329, "name": "Texas, USA"},
+  "destination": {"lat": 32.132392, "lon": 35.262925, "name": "Palestine"},
+  "departure_at": "2026-12-07T10:00:00",
+  "departure_timezone": "Asia/Jerusalem",
+  "load_lb": 20000,
+  "sampling_interval_miles": 25
+}
+```
+
+It returned HTTP 404 in 4.33 s with
+`error.code: "no_route_found"` and a message asking the user to check
+the selected locations and choose connected roads. This is an observed
+provider outcome for that request, not a claim that every selected
+map point is routable.
+
+### Live desktop interaction check
+
+The production app was exercised in a real desktop browser at
+**1363 × 936**. Two map clicks, each followed by confirmation, selected
+Origin `(32.77371, -96.79745)` near Dallas and Destination
+`(32.75465, -97.33234)` near Fort Worth. The submitted trip used
+**2026-12-06 10:53 Asia/Hebron**, **20,000 lb** and **25-mile** sampling.
+
+The plan succeeded with two distinct ORS `driving-hgv` routes and
+arrival-time weather coverage **6/6**. The interface retained its
+two-route warning rather than implying that three were available:
+
+| Route | Displayed distance | Displayed travel time | Recommendation |
+| --- | ---: | ---: | --- |
+| A | 32 mi | 39 min | Recommended |
+| B | 36 mi | 46 min | Alternative |
+
+The following interactions were observed:
+
+- Route A's 25-mile checkpoint popup opened and showed arrival at
+  11:23 in the trip timezone, Low risk, 9.1 mph wind and zero rain/snow.
+- The slider's End key selected +48 hours, displaying December 8 at
+  10:00 AM. Home restored +0 hours. The recommendation did not change.
+- **Edit trip → Choose origin on map → ArrowLeft → Use map center**
+  staged `(32.77385, -96.82474)`. Escape discarded the draft, retained
+  the original Origin, removed the map's selection-mode class and
+  returned focus to **Choose origin on map**. No stale-result banner
+  appeared, since the endpoint had not been changed.
+- The document had no horizontal overflow at the tested viewport.
+  Date and time inputs had `dir="ltr"`.
+
+Browser-location success, denial, timeout and late-callback cases were
+covered with mocked geolocation in component tests. This desktop pass
+does not establish a successful native location-permission prompt or
+a physical device location reading. Physical-phone touch/layout and
+native picker verification, and the owner's Loom, remain pending.
+
 ## Public repository access — 2026-12-05
 
 The owner authorized making the repository public. GitHub settings and

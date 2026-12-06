@@ -10,10 +10,10 @@ The audit and task sections below preserve earlier engineering history.
 | Item | State | Detail |
 | --- | --- | --- |
 | Repository | Public; access verified | [GitHub](https://github.com/cybershield00000/spotter-weather-routing) is readable without signing in; no reviewer invitation is required. Anonymous access was verified on 2026-12-05. |
-| Hosted app/API | Code revision `d26ca0a` verified | [App](https://spotter-weather-routing-rho.vercel.app) and [health](https://spotter-weather-routing-rho.vercel.app/api/v1/health/) share a Vercel origin. Build assets matched the tested source; Pelias and real short/long plans passed. Details are in [E2E_EVIDENCE.md](E2E_EVIDENCE.md). |
-| Code commit and CI | `d26ca0a`, passed | [Main CI run](https://github.com/cybershield00000/spotter-weather-routing/actions/runs/47551877030) passed backend and frontend jobs after [PR #1](https://github.com/cybershield00000/spotter-weather-routing/pull/1). These checks apply to that code revision; later feature verification is separate. |
-| Automated checks | Passed on `d26ca0a` | 316 backend tests; 41 frontend utility checks and 14 component tests; Django checks/migrations, Ruff, frontend lint and production build passed. Scope and test warnings are in the evidence. |
-| Live integration | Dated observations | Real provider and desktop-browser runs are recorded in [E2E_EVIDENCE.md](E2E_EVIDENCE.md). Route counts, forecasts and recommendations vary by run. |
+| Hosted app/API | `b878e12` verified | [Vercel deployment](https://vercel.com/anas-project1/spotter-weather-routing/NAU8baZ9YtjEUGbeZ52U8w7La9kY) completed successfully. Served assets match the production build; health, an actionable no-route response and a live desktop map-selected plan were checked. [App](https://spotter-weather-routing-rho.vercel.app) and [evidence](E2E_EVIDENCE.md). |
+| Code commit and CI | `22f1f08`, merged as `b878e12` | [PR #2](https://github.com/cybershield00000/spotter-weather-routing/pull/2); [push CI](https://github.com/cybershield00000/spotter-weather-routing/actions/runs/47624865637), [PR CI](https://github.com/cybershield00000/spotter-weather-routing/actions/runs/47624887601) and [main CI on the merge commit](https://github.com/cybershield00000/spotter-weather-routing/actions/runs/47624971895) passed. Tested tree: `207366115f41d540fa25da6c6f693c68be772f98`. |
+| Automated checks | Passed on the map/location feature tree | 340 backend tests; 41 frontend utility checks and 40 component tests across seven files; Django system checks, Ruff, frontend lint, TypeScript and production build passed. Scope and test warnings are in the evidence. |
+| Live integration | Map-selected plan verified on 2026-12-06 | Dallas-area to Fort Worth-area coordinates returned two ORS HGV routes with 6/6 weather coverage; the UI disclosed the shortfall. Checkpoint, slider, keyboard map-center staging and cancellation were exercised. [E2E_EVIDENCE.md](E2E_EVIDENCE.md) records the exact inputs and scope. |
 | Fresh installation | Verified for `d26ca0a` | Empty Python/frontend dependency directories were installed and checked against the exact tree deployed as `d26ca0a`. GitHub CI separately checked out and installed that commit. The older fresh-clone result at `1467e40` remains historical below. |
 | Physical-phone check | Pending | A desktop browser or mocked Leaflet test does not establish touch/device behavior. |
 | Loom | Pending owner recording | [Outline](LOOM_SCRIPT.md) is ready. Record 5–10 minutes in the owner's voice and verify the final link's access. |
@@ -55,10 +55,13 @@ location tracking is added. Date/time inputs use left-to-right
 presentation. Recognized unroutable-point and disconnected-route
 failures have distinct, actionable API errors.
 
-Verification and deployment of this addition are pending in this
-record. The `d26ca0a` results above predate it and do not verify the
-new controls. A physical-phone check and owner-recorded Loom remain
-separate outstanding items.
+The feature's independent automated checks, successful CI, deployed
+asset match, API observations and live desktop map flow are recorded
+above. Browser geolocation was mocked in the component checks; no
+successful native permission prompt or physical device location fix
+is claimed. The earlier `d26ca0a` results remain historical; a
+physical-phone check and owner-recorded Loom are separate outstanding
+items.
 
 ## Requirements coverage and remaining work
 
@@ -70,10 +73,11 @@ does not guarantee three for every trip. Earlier short- and long-trip
 counts remain evidence of their recorded revisions, not a universal
 limit or a promise about the next request.
 
-The code deployed as `d26ca0a` has matching CI, build-asset and live
-provider evidence. Independent desktop evidence exists; a physical-phone
-pass and owner-recorded Loom remain outstanding. Repository access is
-now public, with anonymous access verified on 2026-12-05.
+The map/location release has matching production assets, passing
+feature/main CI and a completed desktop map-selection check. Earlier
+desktop and live provider checks remain dated evidence for their revisions.
+A physical-phone pass and owner-recorded Loom remain outstanding.
+Repository access is public, with anonymous access verified on 2026-12-05.
 Known transport/provider/model limits are in [LIMITATIONS.md](LIMITATIONS.md).
 
 ## Audit-fix summary (F01–F16, 2026-12-05)
